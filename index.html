@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>購買サイクル分析ダッシュボード</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f3; color: #1a1a18; min-height: 100vh; }
+  .sheet-bar { display: flex; gap: 0; background: #fff; border-bottom: 1px solid #D3D1C7; padding: 0 24px; }
+  .sheet-tab { font-size: 13px; padding: 14px 20px; cursor: pointer; border-bottom: 2px solid transparent; color: #888780; transition: all .15s; white-space: nowrap; }
+  .sheet-tab:hover { color: #1a1a18; background: #f5f5f3; }
+  .sheet-tab.active { color: #0C447C; border-bottom-color: #378ADD; font-weight: 500; }
+  .sheet { display: none; padding: 24px; }
+  .sheet.active { display: block; }
+  .page-title { font-size: 18px; font-weight: 500; margin-bottom: 4px; }
+  .subtitle { font-size: 13px; color: #888780; margin-bottom: 6px; }
+  .hint { font-size: 12px; color: #B4B2A9; margin-bottom: 16px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .card-head { font-size: 12px; font-weight: 500; color: #888780; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge { font-size: 10px; padding: 2px 8px; border-radius: 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .leg { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 11px; color: #888780; }
+  .leg-item { display: flex; align-items: center; gap: 5px; cursor: pointer; transition: opacity .2s; }
+  .leg-item.dimmed { opacity: .3; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+
+  /* Sheet 1 */
+  .kpi-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+  .kpi { background: #fff; border-radius: 12px; padding: 14px 16px; border-top: 3px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.06); cursor: pointer; transition: opacity .2s, box-shadow .15s, transform .15s; }
+  .kpi:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0,0,0,0.1); }
+  .kpi.dimmed { opacity: .28; filter: grayscale(60%); }
+  .kpi.selected { box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0,0,0,0.1); }
+  .kpi-label { font-size: 11px; color: #888780; margin-bottom: 6px; }
+  .kpi-value { font-size: 18px; font-weight: 500; }
+  .kpi-sub { font-size: 11px; color: #888780; margin-top: 4px; }
+  .tab-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab-btn { font-size: 12px; padding: 5px 14px; border-radius: 8px; border: 1px solid #d3d1c7; background: transparent; color: #888780; cursor: pointer; transition: all .15s; }
+  .tab-btn:hover { background: #f1efe8; }
+  .tab-btn.on { background: #E6F1FB; color: #0C447C; border-color: transparent; font-weight: 500; }
+  .heat-grid { display: grid; grid-template-columns: 110px repeat(8, 1fr); font-size: 11px; gap: 2px; }
+  .heat-cell { padding: 5px 2px; text-align: center; border-radius: 4px; font-weight: 500; transition: opacity .2s; font-size: 10px; line-height: 1.3; }
+  .heat-cell.dimmed { opacity: .15; filter: grayscale(80%); }
+  .heat-label { padding: 5px 4px; font-size: 10px; display: flex; align-items: center; font-weight: 500; cursor: pointer; transition: opacity .2s; }
+  .heat-label.dimmed { opacity: .3; }
+  .heat-head { padding: 4px 2px; text-align: center; font-size: 10px; color: #888780; font-weight: 500; }
+
+  /* Sheet 2 */
+  .month-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .nav-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid #d3d1c7; background: #fff; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; transition: all .15s; }
+  .nav-btn:hover { background: #f1efe8; }
+  .month-title { font-size: 18px; font-weight: 500; min-width: 90px; text-align: center; }
+  .month-selector { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .month-btn { font-size: 12px; padding: 6px 14px; border-radius: 8px; border: 1px solid #d3d1c7; background: transparent; color: #888780; cursor: pointer; transition: all .15s; }
+  .month-btn:hover { background: #f1efe8; }
+  .month-btn.on { background: #1a1a18; color: #fff; border-color: transparent; font-weight: 500; }
+  .summary-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  .s-kpi { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .s-kpi-label { font-size: 11px; color: #888780; margin-bottom: 6px; }
+  .s-kpi-value { font-size: 20px; font-weight: 500; }
+  .s-kpi-sub { font-size: 11px; color: #888780; margin-top: 4px; }
+  .up { color: #3B6D11; } .down { color: #A32D2D; }
+  .rank-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .rank-name { font-size: 12px; width: 100px; flex-shrink: 0; font-weight: 500; }
+  .rank-bar-wrap { flex: 1; background: #f1efe8; border-radius: 4px; height: 20px; overflow: hidden; }
+  .rank-bar { height: 100%; border-radius: 4px; transition: width .4s; }
+  .rank-val { font-size: 11px; color: #888780; width: 65px; text-align: right; flex-shrink: 0; }
+  .medal { font-size: 14px; width: 22px; text-align: center; flex-shrink: 0; }
+
+  /* Product cards */
+  .product-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+  .product-card { border-radius: 10px; padding: 10px 12px; border-left: 3px solid var(--pc); background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+  .product-acct { font-size: 10px; font-weight: 500; margin-bottom: 4px; }
+  .product-name { font-size: 12px; font-weight: 500; color: #1a1a18; margin-bottom: 2px; line-height: 1.3; }
+  .product-detail { font-size: 10px; color: #888780; line-height: 1.4; }
+  .product-none { font-size: 11px; color: #B4B2A9; font-style: italic; }
+
+  @media (max-width: 800px) {
+    .kpi-row, .summary-kpi { grid-template-columns: repeat(2, 1fr); }
+    .grid2 { grid-template-columns: 1fr; }
+    .product-grid { grid-template-columns: repeat(2, 1fr); }
+    .heat-grid { grid-template-columns: 80px repeat(8, 1fr); font-size: 9px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="sheet-bar">
+  <div class="sheet-tab active" onclick="switchSheet('s1',this)">📊 5アカウント比較</div>
+  <div class="sheet-tab" onclick="switchSheet('s2',this)">📅 月次サマリー</div>
+  <div class="sheet-tab" onclick="switchSheet('s3',this)">🔬 商品×CV相関</div>
+  <div class="sheet-tab" onclick="switchSheet('s4',this)">🌿 季節商品分析</div>
+  <div class="sheet-tab" onclick="switchSheet('s5',this)">💊 ED分析</div>
+  <div class="sheet-tab" onclick="switchSheet('s6',this)">💇 AGA分析</div>
+</div>
+
+<!-- Sheet 1 -->
+<div class="sheet active" id="s1">
+  <p class="page-title">5アカウント比較</p>
+  <p class="subtitle">コラム配信（ED / AGA）・購買サイクル配信（AGA / ED）・季節系（統合） — 2025年8月〜2026年3月</p>
+  <p class="hint">カードをクリックしてアカウントを絞り込み（もう一度クリックで全表示）</p>
+  <div class="kpi-row" id="kpiRow"></div>
+  <div class="tab-row">
+    <button class="tab-btn on" onclick="sw('sales',this)">CV売上</button>
+    <button class="tab-btn" onclick="sw('cv',this)">CV数</button>
+    <button class="tab-btn" onclick="sw('open',this)">開封率</button>
+    <button class="tab-btn" onclick="sw('click',this)">クリック率</button>
+    <button class="tab-btn" onclick="sw('cvr',this)">CV率</button>
+  </div>
+  <div class="card">
+    <div class="card-head">月別推移 <span class="badge" id="mb" style="background:#E6F1FB;color:#0C447C">合計CV売上</span></div>
+    <div style="position:relative;height:240px;"><canvas id="mc" role="img" aria-label="月別推移">月別推移。</canvas></div>
+    <div class="leg" id="ml"></div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head">開封率 vs クリック率 <span class="badge" style="background:#EAF3DE;color:#27500A">8ヶ月平均</span></div>
+      <div style="position:relative;height:210px;"><canvas id="sc" role="img" aria-label="散布図">散布図。</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head">CV数 月別推移 <span class="badge" style="background:#FAEEDA;color:#633806">積み上げ</span></div>
+      <div style="position:relative;height:210px;"><canvas id="cb" role="img" aria-label="CV数">CV数。</canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head">ヒートマップ — 月別 合計CV売上（万円）<span style="font-size:10px;color:#B4B2A9;font-weight:400;">（カッコ内は配信商品名）</span></div>
+    <div class="heat-grid" id="hm"></div>
+  </div>
+</div>
+
+<!-- Sheet 2 -->
+<div class="sheet" id="s2">
+  <div class="month-nav">
+    <button class="nav-btn" onclick="changeMonth(-1)">&#8592;</button>
+    <div class="month-title" id="monthTitle">25年8月</div>
+    <button class="nav-btn" onclick="changeMonth(1)">&#8594;</button>
+  </div>
+  <div class="month-selector" id="monthSelector"></div>
+  <div class="summary-kpi" id="summaryKpi"></div>
+
+  <div class="card">
+    <div class="card-head">当月 配信商品一覧</div>
+    <div class="product-grid" id="productGrid"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head">合計CV売上ランキング <span class="badge" style="background:#E6F1FB;color:#0C447C" id="rankBadge">-</span></div>
+      <div id="rankList"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">開封率 / クリック率 <span class="badge" style="background:#EAF3DE;color:#27500A">当月値</span></div>
+      <div style="position:relative;height:210px;"><canvas id="rateChart" role="img" aria-label="開封率クリック率">開封率クリック率。</canvas></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">全期間トレンド — 月次合計CV売上 <span class="badge" style="background:#f1efe8;color:#5F5E5A">当月ハイライト</span></div>
+    <div style="position:relative;height:190px;"><canvas id="trendChart" role="img" aria-label="トレンド">トレンド。</canvas></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head">CV数ランキング <span class="badge" style="background:#FAEEDA;color:#633806" id="cvRankBadge">-</span></div>
+      <div id="cvRankList"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">前月比サマリー</div>
+      <div id="momTable" style="font-size:12px;"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const months = ['25年8月','25年9月','25年10月','25年11月','25年12月','26年1月','26年2月','26年3月'];
+const shortMonths = ['8月','9月','10月','11月','12月','1月','2月','3月'];
+const accts = ['コラム配信（ED）','コラム配信（AGA）','購買サイクル（AGA）','購買サイクル（ED）','季節系（統合）'];
+const C = ['#1D9E75','#7F77DD','#D85A30','#BA7517','#378ADD'];
+const GRAY = '#C0BEB8';
+const shortH = {'コラム配信（ED）':'コラム(ED)','コラム配信（AGA）':'コラム(AGA)','購買サイクル（AGA）':'購買SC(AGA)','購買サイクル（ED）':'購買SC(ED)','季節系（統合）':'季節系'};
+const shortN = {'コラム配信（ED）':'コラム（ED）','コラム配信（AGA）':'コラム（AGA）','購買サイクル（AGA）':'購買SC（AGA）','購買サイクル（ED）':'購買SC（ED）','季節系（統合）':'季節系（統合）'};
+
+/* ===== 商品データ ===== */
+const products = {
+  'コラム配信（ED）': [
+    {name:'スーパーカマグラ', detail:'4錠 / 1,950円'},
+    {name:'バイアグラ', detail:'4錠 / 5,500円'},
+    {name:'バイアグラ', detail:'4錠 / 5,500円'},
+    {name:'バイアグラ', detail:'4錠 / 5,500円'},
+    {name:'特定の訴求なし', detail:''},
+    {name:'タダライト', detail:'30錠 / 2,700円'},
+    {name:'タダライト', detail:'30錠 / 2,700円'},
+    {name:'バイスマ', detail:'1,760円'},
+  ],
+  'コラム配信（AGA）': [
+    {name:'ミノキシジル全般', detail:''},
+    {name:'ミノフィナ', detail:'240錠 / 5,710円'},
+    {name:'ノキシジル', detail:'100錠 / 4,900円'},
+    {name:'デュタストロン', detail:'30錠 / 2,900円'},
+    {name:'ツゲイン', detail:'1本 / 2,500円'},
+    {name:'デュタステリド120錠＋ミノキシジル120錠', detail:'240錠 / 6,310円'},
+    {name:'ミノキシジルタブレット', detail:'2,200円〜'},
+    {name:'フィナエイト', detail:'3,500円'},
+  ],
+  '購買サイクル（AGA）': [
+    {name:'シグル（モリンガ）', detail:'60錠 / 2,000円'},
+    {name:'シグル（モリンガ）', detail:'60錠 / 2,000円'},
+    {name:'ヘアーオメガ・3-in-1', detail:'120錠 / 3,800円'},
+    {name:'ミノフィナ', detail:'240錠 / 5,710円'},
+    {name:'シグル（モリンガ）', detail:'60錠 / 2,000円'},
+    {name:'ヘアーオメガ・3-in-1', detail:'120錠 / 3,800円'},
+    {name:'ミノキシジル120錠＋フィナステリド120錠', detail:'240錠 / 5,710円'},
+    {name:'フィナクス＋ミノクソールのセット', detail:'8,000円'},
+  ],
+  '購買サイクル（ED）': [
+    {name:'アシュワガンダ', detail:'60錠 / 2,000円'},
+    {name:'アシュワガンダ', detail:'60錠 / 2,000円'},
+    {name:'ロイヤルハニー', detail:'12袋 / 10,450円'},
+    {name:'バリフ', detail:'10錠 / 2,493円'},
+    {name:'アシュワガンダ', detail:'60錠 / 2,000円'},
+    {name:'ロイヤルハニー', detail:'12袋 / 10,450円'},
+    {name:'バリフ', detail:'10錠 / 2,493円'},
+    {name:'タダポックス', detail:'10錠 / 2,340円'},
+  ],
+  '季節系（統合）': [
+    {name:'BBXダイエットサプリメント', detail:'30錠 / 6,100円'},
+    {name:'ヘリオケアカプセル', detail:'60錠 / 7,000円'},
+    {name:'BIHAKUENホワイチュア', detail:'90錠 / 3,700円'},
+    {name:'シリマリン', detail:'90ベジカプセル / 3,300円'},
+    {name:'L-リジンプラス', detail:'300錠 / 3,200円'},
+    {name:'ZINC（亜鉛）', detail:'250錠 / 4,900円'},
+    {name:'ブレソール（ヒマラヤ）', detail:'60錠 / 2,900円'},
+    {name:'マルチビタミン', detail:'120錠 / 2,200円'},
+  ],
+};
+
+const sales = {'コラム配信（ED）':[5170696,3809339,7417627,5724662,6420117,6011696,8024657,8272621],'コラム配信（AGA）':[5267866,3016857,6534358,6786925,4800771,4802180,4837534,7034155],'購買サイクル（AGA）':[5285358,3126429,10061652,15950577,1426369,4358987,3096359,4996665],'購買サイクル（ED）':[2691808,1092803,4509012,8013929,935671,1921635,2072886,3143952],'季節系（統合）':[12984980,2138800,9656877,8913934,9691492,8758085,7870686,13174113]};
+const cvNum = {'コラム配信（ED）':[609,344,830,754,802,764,1016,899],'コラム配信（AGA）':[385,236,517,609,430,461,442,506],'購買サイクル（AGA）':[350,247,753,1193,138,369,236,372],'購買サイクル（ED）':[196,124,426,770,107,219,245,373],'季節系（統合）':[937,170,901,974,1102,977,928,1016]};
+const openR = {'コラム配信（ED）':[27.08,27.25,31.19,30.45,30.69,29.84,29.89,28.53],'コラム配信（AGA）':[38.15,37.26,38.37,38.27,36.4,35.95,35.13,33.79],'購買サイクル（AGA）':[39.73,38.82,39.5,39.41,36.69,35.88,36.82,34.94],'購買サイクル（ED）':[34.1,35.34,36.68,36.56,34.25,32.36,37.3,32.25],'季節系（統合）':[23.28,19.28,27.39,27.48,27.31,27.56,26.5,24.25]};
+const clickR = {'コラム配信（ED）':[12.28,10.59,6.06,6.96,4.63,4.4,6.57,5.2],'コラム配信（AGA）':[10.26,6.01,5.38,5.05,4.2,4.78,3.53,4.29],'購買サイクル（AGA）':[7.42,6.24,8.34,10.14,2.4,6.07,3.11,5.97],'購買サイクル（ED）':[9.17,8.02,10.91,12.55,3.56,5.02,5.96,11.22],'季節系（統合）':[3.88,2.26,1.99,2.17,2.3,1.99,1.91,1.84]};
+const monthlyTotal = months.map((_,i)=>accts.reduce((s,a)=>s+sales[a][i],0));
+
+function avg(a){return a.reduce((s,v)=>s+v,0)/a.length;}
+function total(a){return a.reduce((s,v)=>s+v,0);}
+function pctDiff(a,b){if(!b)return null;return Math.round((a-b)/b*100);}
+
+function switchSheet(id,tab){
+  document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('active'));
+  document.querySelectorAll('.sheet-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  tab.classList.add('active');
+  if(id==='s2') renderSummary(currentMonth);
+}
+
+/* ===== Sheet 1 ===== */
+const directCVData = {'コラム配信（ED）':[609,344,830,754,802,764,1016,899],'コラム配信（AGA）':[135,175,329,433,316,347,319,368],'購買サイクル（AGA）':[166,169,554,660,107,263,182,270],'購買サイクル（ED）':[84,81,325,408,80,157,179,243],'季節系（統合）':[707,109,627,712,883,671,707,380]};
+const deliveryData = {'コラム配信（ED）':[136482,430617,417820,382508,430465,430617,429880,421599],'コラム配信（AGA）':[51747,53196,159557,161296,165033,165690,165349,162158],'購買サイクル（AGA）':[25442,24077,71496,69446,63814,63814,67309,69319],'購買サイクル（ED）':[18219,19614,63363,59472,54554,54915,62604,65685],'季節系（統合）':[1079885,261632,1062908,1069855,1087844,1083027,1079885,1075681]};
+const cvrData={'コラム配信（ED）':[1.58,0.54,2.22,1.78,2.86,2.97,2.57,3.19],'コラム配信（AGA）':[2.54,5.47,3.83,5.32,4.56,4.38,5.47,5.29],'購買サイクル（AGA）':[8.79,11.25,9.29,9.37,6.98,6.79,8.70,6.52],'購買サイクル（ED）':[5.03,5.15,4.70,5.47,4.12,5.69,4.80,3.30],'季節系（統合）':[1.69,1.84,2.96,3.07,3.53,3.11,3.43,1.92]};
+const dataMap={sales,cv:cvNum,directcv:directCVData,delivery:deliveryData,open:openR,click:clickR,cvr:cvrData};
+const badgeMap={sales:'合計CV売上',cv:'CV数',directcv:'直接CV数',delivery:'配信数',open:'開封率',click:'クリック率',cvr:'CV率（直接CV÷クリック）'};
+const fmtTip={sales:v=>'¥'+Math.round(v/10000).toLocaleString()+'万',cv:v=>v+'件',directcv:v=>v+'件',delivery:v=>Math.round(v/10000).toLocaleString()+'万通',open:v=>v+'%',click:v=>v+'%',cvr:v=>v+'%'};
+let charts1={},currentMetric='sales',selectedIdx=null;
+
+function isActive(i){return selectedIdx===null||selectedIdx===i;}
+
+function buildKPI(){
+  const subs=['月平均 ¥'+Math.round(avg(sales['コラム配信（ED）'])/10000)+'万','月平均 ¥'+Math.round(avg(sales['コラム配信（AGA）'])/10000)+'万','最高月: 11月 ¥'+Math.round(Math.max(...sales['購買サイクル（AGA）'])/10000)+'万','最高月: 11月 ¥'+Math.round(Math.max(...sales['購買サイクル（ED）'])/10000)+'万','最高月: 3月 ¥'+Math.round(Math.max(...sales['季節系（統合）'])/10000)+'万'];
+  document.getElementById('kpiRow').innerHTML=accts.map((a,i)=>`<div class="kpi" style="--accent:${C[i]}" id="kpi${i}" onclick="selectAccount(${i})"><p class="kpi-label">${shortN[a]} 累計売上</p><p class="kpi-value">¥${Math.round(total(sales[a])/10000).toLocaleString()}万</p><p class="kpi-sub">${subs[i]}</p></div>`).join('');
+}
+
+function buildLegend(){
+  document.getElementById('ml').innerHTML=accts.map((a,i)=>`<span class="leg-item" id="leg${i}" onclick="selectAccount(${i})"><span class="dot" style="background:${C[i]}"></span>${a}</span>`).join('');
+}
+
+function selectAccount(i){selectedIdx=(selectedIdx===i)?null:i;updateDimming();refreshCharts1();}
+
+function updateDimming(){
+  accts.forEach((_,i)=>{
+    const kpi=document.getElementById('kpi'+i),leg=document.getElementById('leg'+i);
+    if(selectedIdx===null){kpi.classList.remove('dimmed','selected');if(leg)leg.classList.remove('dimmed');}
+    else if(i===selectedIdx){kpi.classList.remove('dimmed');kpi.classList.add('selected');if(leg)leg.classList.remove('dimmed');}
+    else{kpi.classList.add('dimmed');kpi.classList.remove('selected');if(leg)leg.classList.add('dimmed');}
+  });
+  document.querySelectorAll('.heat-row-label').forEach((el,i)=>el.classList.toggle('dimmed',selectedIdx!==null&&i!==selectedIdx));
+  document.querySelectorAll('.heat-data-cell').forEach(el=>el.classList.toggle('dimmed',selectedIdx!==null&&parseInt(el.dataset.row)!==selectedIdx));
+}
+
+function refreshCharts1(){buildMain(currentMetric);buildScatter();buildCVBar();}
+
+function buildMain(m){
+  const d=dataMap[m];
+  const ds=accts.map((a,i)=>({label:a,data:d[a].map(v=>m==='sales'?Math.round(v/10000):Math.round(v*10)/10),borderColor:isActive(i)?C[i]:GRAY,backgroundColor:isActive(i)?C[i]+(m==='sales'?'22':'00'):GRAY+'11',borderWidth:isActive(i)?2.5:1,pointRadius:isActive(i)?4:2,pointBackgroundColor:isActive(i)?C[i]+'cc':GRAY+'44',fill:m==='sales'&&isActive(i),tension:0.35,order:isActive(i)?0:1}));
+  if(charts1.main)charts1.main.destroy();
+  charts1.main=new Chart(document.getElementById('mc'),{type:'line',data:{labels:shortMonths,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false},tooltip:{filter:item=>isActive(item.datasetIndex),callbacks:{label:ctx=>' '+ctx.dataset.label+': '+fmtTip[m](m==='sales'?ctx.parsed.y*10000:ctx.parsed.y)}}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{ticks:{font:{size:10},callback:v=>(m==='open'||m==='click'||m==='cvr')?v+'%':m==='delivery'?Math.round(v/10000).toLocaleString()+'万通':v},grid:{color:'rgba(0,0,0,0.04)'}}}}});
+}
+
+function buildScatter(){
+  const ds=accts.map((a,i)=>({label:a,data:[{x:Math.round(avg(openR[a])*10)/10,y:Math.round(avg(clickR[a])*10)/10}],backgroundColor:isActive(i)?C[i]+'cc':GRAY+'44',pointRadius:isActive(i)?10:5,pointHoverRadius:isActive(i)?13:5}));
+  if(charts1.sc)charts1.sc.destroy();
+  charts1.sc=new Chart(document.getElementById('sc'),{type:'scatter',data:{datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false},tooltip:{filter:item=>isActive(item.datasetIndex),callbacks:{label:ctx=>`${ctx.dataset.label}｜開封${ctx.parsed.x}% / クリック${ctx.parsed.y}%`}}},scales:{x:{title:{display:true,text:'開封率（%）',font:{size:10}},ticks:{font:{size:10},callback:v=>v+'%'},min:16,max:42},y:{title:{display:true,text:'クリック率（%）',font:{size:10}},ticks:{font:{size:10},callback:v=>v+'%'},min:1,max:14}}},plugins:[{id:'lbl',afterDraw(chart){const ctx2=chart.ctx;chart.data.datasets.forEach((ds2,i)=>{const meta=chart.getDatasetMeta(i);const pt=meta.data[0];if(!pt)return;ctx2.save();ctx2.font=isActive(i)?'500 10px sans-serif':'10px sans-serif';ctx2.fillStyle=isActive(i)?C[i]:GRAY;ctx2.globalAlpha=isActive(i)?1:0.35;ctx2.textAlign='center';ctx2.fillText(shortH[accts[i]],pt.x,pt.y-14);ctx2.restore();})}}]});
+}
+
+function buildCVBar(){
+  const ds=accts.map((a,i)=>({label:a,data:cvNum[a],backgroundColor:isActive(i)?C[i]+'bb':GRAY+'44',stack:'s'}));
+  if(charts1.cb)charts1.cb.destroy();
+  charts1.cb=new Chart(document.getElementById('cb'),{type:'bar',data:{labels:shortMonths,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false},tooltip:{mode:'index',callbacks:{label:ctx=>isActive(ctx.datasetIndex)?' '+ctx.dataset.label+': '+ctx.parsed.y+'件':null}}},scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10}},title:{display:true,text:'件',font:{size:10}}}}}});
+}
+
+function buildHeat(){
+  const allVals=accts.flatMap(a=>sales[a].map(v=>Math.round(v/10000)));
+  const mn=Math.min(...allVals),mx=Math.max(...allVals);
+  const col=v=>{const t=(v-mn)/(mx-mn);if(t<0.33)return{bg:`rgba(59,109,17,${0.15+t*0.6})`,tx:'#27500A'};if(t<0.66)return{bg:`rgba(186,117,23,${0.2+t*0.5})`,tx:'#633806'};return{bg:`rgba(163,45,45,${0.25+t*0.55})`,tx:'#791F1F'};};
+  const hm=document.getElementById('hm');
+  hm.innerHTML='<div></div>'+shortMonths.map(m=>`<div class="heat-head">${m}</div>`).join('');
+  accts.forEach((a,i)=>{
+    hm.innerHTML+=`<div class="heat-label heat-row-label" data-row="${i}" style="color:${C[i]}" onclick="selectAccount(${i})">${shortH[a]}</div>`;
+    sales[a].forEach((v,mi)=>{
+      const val=Math.round(v/10000);const{bg,tx}=col(val);
+      const prod=products[a][mi];
+      const pname=prod&&prod.name?prod.name:'';
+      const short=pname.length>6?pname.slice(0,6)+'…':pname;
+      hm.innerHTML+=`<div class="heat-cell heat-data-cell" data-row="${i}" style="background:${bg};color:${tx}" title="${pname}">${val.toLocaleString()}${short?'<br><span style="font-size:9px;opacity:.85;">'+short+'</span>':''}</div>`;
+    });
+  });
+}
+
+function sw(m,btn){currentMetric=m;document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.getElementById('mb').textContent=badgeMap[m];buildMain(m);}
+
+/* ===== Sheet 2 ===== */
+let currentMonth=0,charts2={};
+
+function buildMonthSelector(){
+  document.getElementById('monthSelector').innerHTML=months.map((m,i)=>`<button class="month-btn ${i===0?'on':''}" id="mbtn${i}" onclick="selectMonth(${i})">${m}</button>`).join('');
+}
+
+function selectMonth(i){currentMonth=i;document.querySelectorAll('.month-btn').forEach((b,j)=>b.classList.toggle('on',j===i));renderSummary(i);}
+function changeMonth(dir){const n=currentMonth+dir;if(n<0||n>=months.length)return;selectMonth(n);}
+
+function renderSummary(mi){
+  document.getElementById('monthTitle').textContent=months[mi];
+  const totSales=monthlyTotal[mi];
+  const totCV=accts.reduce((s,a)=>s+cvNum[a][mi],0);
+  const prevSales=mi>0?monthlyTotal[mi-1]:null;
+  const prevCV=mi>0?accts.reduce((s,a)=>s+cvNum[a][mi-1],0):null;
+  const avgOpen=Math.round(accts.reduce((s,a)=>s+openR[a][mi],0)/accts.length*10)/10;
+  const avgClick=Math.round(accts.reduce((s,a)=>s+clickR[a][mi],0)/accts.length*10)/10;
+  const topAcct=accts.reduce((best,a)=>sales[a][mi]>sales[best][mi]?a:best,accts[0]);
+  const salesDiff=pctDiff(totSales,prevSales),cvDiff=pctDiff(totCV,prevCV);
+  function diffBadge(d){if(d===null)return'<span style="color:#888780;font-size:11px;">前月なし</span>';const cls=d>=0?'up':'down';return`<span class="${cls}" style="font-size:11px;">${d>=0?'+':''}${d}% vs前月</span>`;}
+  document.getElementById('summaryKpi').innerHTML=`
+    <div class="s-kpi"><p class="s-kpi-label">合計CV売上</p><p class="s-kpi-value">¥${Math.round(totSales/10000).toLocaleString()}万</p><p class="s-kpi-sub">${diffBadge(salesDiff)}</p></div>
+    <div class="s-kpi"><p class="s-kpi-label">合計CV数</p><p class="s-kpi-value">${totCV.toLocaleString()}件</p><p class="s-kpi-sub">${diffBadge(cvDiff)}</p></div>
+    <div class="s-kpi"><p class="s-kpi-label">平均開封率 / クリック率</p><p class="s-kpi-value">${avgOpen}% / ${avgClick}%</p><p class="s-kpi-sub">5アカウント平均</p></div>
+    <div class="s-kpi"><p class="s-kpi-label">月間No.1</p><p class="s-kpi-value" style="font-size:14px;">${shortH[topAcct]}</p><p class="s-kpi-sub">¥${Math.round(sales[topAcct][mi]/10000).toLocaleString()}万</p></div>`;
+
+  // 商品一覧カード
+  document.getElementById('rankBadge').textContent=months[mi];
+  document.getElementById('cvRankBadge').textContent=months[mi];
+  document.getElementById('productGrid').innerHTML=accts.map((a,i)=>{
+    const prod=products[a][mi];
+    const hasProduct=prod&&prod.name&&prod.name!=='特定の訴求なし';
+    return `<div class="product-card" style="--pc:${C[i]}">
+      <div class="product-acct" style="color:${C[i]}">${shortH[a]}</div>
+      ${hasProduct
+        ?`<div class="product-name">${prod.name}</div><div class="product-detail">${prod.detail}</div>`
+        :`<div class="product-none">${prod&&prod.name?prod.name:'情報なし'}</div>`
+      }
+    </div>`;
+  }).join('');
+
+  // ランキング
+  const ranked=accts.map((a,i)=>({name:a,color:C[i],val:sales[a][mi]})).sort((a,b)=>b.val-a.val);
+  const maxVal=ranked[0].val;
+  const medals=['🥇','🥈','🥉','',''];
+  document.getElementById('rankList').innerHTML=ranked.map((r,i)=>`<div class="rank-row"><div class="medal">${medals[i]}</div><div class="rank-name" style="color:${r.color}">${shortH[r.name]}</div><div class="rank-bar-wrap"><div class="rank-bar" style="width:${Math.round(r.val/maxVal*100)}%;background:${r.color}bb"></div></div><div class="rank-val">¥${Math.round(r.val/10000).toLocaleString()}万</div></div>`).join('');
+
+  const cvRanked=accts.map((a,i)=>({name:a,color:C[i],val:cvNum[a][mi]})).sort((a,b)=>b.val-a.val);
+  const maxCV=cvRanked[0].val;
+  document.getElementById('cvRankList').innerHTML=cvRanked.map((r,i)=>`<div class="rank-row"><div class="medal">${medals[i]}</div><div class="rank-name" style="color:${r.color}">${shortH[r.name]}</div><div class="rank-bar-wrap"><div class="rank-bar" style="width:${Math.round(r.val/maxCV*100)}%;background:${r.color}bb"></div></div><div class="rank-val">${r.val}件</div></div>`).join('');
+
+  // レートチャート
+  if(charts2.rate)charts2.rate.destroy();
+  charts2.rate=new Chart(document.getElementById('rateChart'),{type:'bar',data:{labels:accts.map(a=>shortH[a]),datasets:[{label:'開封率',data:accts.map(a=>openR[a][mi]),backgroundColor:accts.map((_,i)=>C[i]+'99'),borderRadius:4},{label:'クリック率',data:accts.map(a=>clickR[a][mi]),backgroundColor:accts.map((_,i)=>C[i]+'55'),borderRadius:4,borderWidth:1.5,borderColor:accts.map((_,i)=>C[i])}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:'top',labels:{font:{size:10},boxWidth:10}},tooltip:{callbacks:{label:ctx=>` ${ctx.dataset.label}: ${ctx.parsed.y}%`}}},scales:{x:{ticks:{font:{size:9}}},y:{ticks:{font:{size:10},callback:v=>v+'%'},title:{display:true,text:'%',font:{size:10}}}}}});
+
+  // トレンドチャート
+  if(charts2.trend)charts2.trend.destroy();
+  charts2.trend=new Chart(document.getElementById('trendChart'),{type:'bar',data:{labels:shortMonths,datasets:[{label:'合計CV売上',data:monthlyTotal.map(v=>Math.round(v/10000)),backgroundColor:months.map((_,i)=>i===mi?'#378ADD':'#D3D1C7'),borderColor:months.map((_,i)=>i===mi?'#185FA5':'#B4B2A9'),borderWidth:1.5,borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`¥${ctx.parsed.y.toLocaleString()}万`}}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{ticks:{font:{size:10},callback:v=>v.toLocaleString()},title:{display:true,text:'万円',font:{size:10}}}}}});
+
+  // 前月比
+  const momRows=accts.map((a,i)=>{const cur=sales[a][mi],prev=mi>0?sales[a][mi-1]:null;const diff=pctDiff(cur,prev);const arrow=diff===null?'—':diff>=0?`<span class="up">▲${diff}%</span>`:`<span class="down">▼${Math.abs(diff)}%</span>`;return`<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:0.5px solid #f1efe8;"><span style="color:${C[i]};font-weight:500;font-size:12px;">${shortH[a]}</span><span style="font-size:12px;">¥${Math.round(cur/10000).toLocaleString()}万</span><span style="font-size:12px;min-width:60px;text-align:right;">${arrow}</span></div>`;});
+  document.getElementById('momTable').innerHTML=`<div style="display:flex;justify-content:space-between;font-size:10px;color:#888780;padding-bottom:4px;border-bottom:1px solid #D3D1C7;margin-bottom:4px;"><span>アカウント</span><span>売上</span><span>前月比</span></div>`+momRows.join('');
+}
+
+buildKPI(); buildLegend(); buildMain('sales'); buildScatter(); buildCVBar(); buildHeat();
+buildMonthSelector();
+</script>
+
+<!-- Sheet 3: 商品×CV相関 -->
+<div class="sheet" id="s3">
+  <div style="margin-bottom:14px;">
+    <div style="font-size:18px;font-weight:500;margin-bottom:4px;">商品 × CV 相関分析</div>
+    <div style="font-size:13px;color:#888780;">商品ごとのCV売上・CV数・開封率・クリック率を比較</div>
+  </div>
+
+  <div class="filter-row" id="s3filters" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
+    <span style="font-size:12px;color:#888780;">アカウント絞り込み：</span>
+    <button class="s3btn on" data-acct="コラム配信（ED）" style="border-color:#1D9E75;color:#0F6E56;background:#E1F5EE;" onclick="s3Toggle(this)">コラム(ED)</button>
+    <button class="s3btn on" data-acct="コラム配信（AGA）" style="border-color:#7F77DD;color:#3C3489;background:#EEEDFE;" onclick="s3Toggle(this)">コラム(AGA)</button>
+    <button class="s3btn on" data-acct="購買サイクル（AGA）" style="border-color:#D85A30;color:#712B13;background:#FAECE7;" onclick="s3Toggle(this)">購買SC(AGA)</button>
+    <button class="s3btn on" data-acct="購買サイクル（ED）" style="border-color:#BA7517;color:#633806;background:#FAEEDA;" onclick="s3Toggle(this)">購買SC(ED)</button>
+    <button class="s3btn on" data-acct="季節系（統合）" style="border-color:#378ADD;color:#0C447C;background:#E6F1FB;" onclick="s3Toggle(this)">季節系</button>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      商品 × CV売上 / CV数 散布図
+      <span class="badge" style="background:#E6F1FB;color:#0C447C">X軸: CV数　Y軸: CV売上</span>
+      <span style="font-size:11px;color:#888780;">点の大きさ = 開封率</span>
+    </div>
+    <div style="position:relative;height:320px;"><canvas id="s3bubble" role="img" aria-label="商品別CV散布図">散布図。</canvas></div>
+    <div style="font-size:11px;color:#888780;margin-top:6px;">ホバーで商品名・詳細を確認できます</div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+    <div class="card">
+      <div class="card-head">CV売上ランキング <span class="badge" style="background:#EAF3DE;color:#27500A">商品別合計</span></div>
+      <div id="s3salesRank"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">CV数ランキング <span class="badge" style="background:#FAEEDA;color:#633806">商品別合計</span></div>
+      <div id="s3cvRank"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">属性別 傾向分析 — 開封率 / クリック率 / CV率 <span class="badge" style="background:#EEEDFE;color:#3C3489">商品×月別 棒グラフ</span></div>
+    <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+      <button class="s3btn on" id="attrBtn0" onclick="switchAttr(0)" style="border-color:#1D9E75;color:#0F6E56;background:#E1F5EE;">ED（コラム＋購買）</button>
+      <button class="s3btn" id="attrBtn1" onclick="switchAttr(1)" style="border-color:#7F77DD;color:#3C3489;">AGA（コラム＋購買）</button>
+      <button class="s3btn" id="attrBtn2" onclick="switchAttr(2)" style="border-color:#378ADD;color:#0C447C;">季節商品</button>
+    </div>
+    <div id="attrSummary" style="font-size:12px;padding:8px 12px;background:#f5f5f3;border-radius:8px;margin-bottom:10px;color:#444;line-height:1.7;"></div>
+    <div style="position:relative;height:360px;"><canvas id="s3rateBar" role="img" aria-label="属性別傾向棒グラフ">属性別の開封率クリック率CV率を表示。</canvas></div>
+  </div>
+</div>
+
+<style>
+.s3btn{font-size:11px;padding:4px 10px;border-radius:8px;border:1px solid #d3d1c7;background:transparent;cursor:pointer;transition:opacity .15s;}
+.s3btn:not(.on){opacity:0.35;background:transparent!important;}
+.filter-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;}
+</style>
+
+<script>
+(function(){
+const S3_ACCTS = ['コラム配信（ED）','コラム配信（AGA）','購買サイクル（AGA）','購買サイクル（ED）','季節系（統合）'];
+const S3_C = {'コラム配信（ED）':'#1D9E75','コラム配信（AGA）':'#7F77DD','購買サイクル（AGA）':'#D85A30','購買サイクル（ED）':'#BA7517','季節系（統合）':'#378ADD'};
+
+const s3raw = [
+  {acct:'コラム配信（ED）',   month:'8月',  name:'スーパーカマグラ',       sales:5170696, cv:609,  open:27.08, click:12.28,cvRate:1.58},
+  {acct:'コラム配信（ED）',   month:'9月',  name:'バイアグラ',             sales:3809339, cv:344,  open:27.25, click:10.59,cvRate:0.54},
+  {acct:'コラム配信（ED）',   month:'10月', name:'バイアグラ',             sales:7417627, cv:830,  open:31.19, click:6.06,cvRate:2.22},
+  {acct:'コラム配信（ED）',   month:'11月', name:'バイアグラ',             sales:5724662, cv:754,  open:30.45, click:6.96,cvRate:1.78},
+  {acct:'コラム配信（ED）',   month:'12月', name:'特定の訴求なし',         sales:6420117, cv:802,  open:30.69, click:4.63,cvRate:2.86},
+  {acct:'コラム配信（ED）',   month:'1月',  name:'タダライト',             sales:6011696, cv:764,  open:29.84, click:4.40,cvRate:2.97},
+  {acct:'コラム配信（ED）',   month:'2月',  name:'タダライト',             sales:8024657, cv:1016, open:29.89, click:6.57,cvRate:2.57},
+  {acct:'コラム配信（ED）',   month:'3月',  name:'バイスマ',               sales:8272621, cv:899,  open:28.53, click:5.20,cvRate:3.19},
+  {acct:'コラム配信（AGA）',  month:'8月',  name:'ミノキシジル全般',       sales:5267866, cv:385,  open:38.15, click:10.26,cvRate:2.54},
+  {acct:'コラム配信（AGA）',  month:'9月',  name:'ミノフィナ',             sales:3016857, cv:236,  open:37.26, click:6.01,cvRate:5.47},
+  {acct:'コラム配信（AGA）',  month:'10月', name:'ノキシジル',             sales:6534358, cv:517,  open:38.37, click:5.38,cvRate:3.83},
+  {acct:'コラム配信（AGA）',  month:'11月', name:'デュタストロン',         sales:6786925, cv:609,  open:38.27, click:5.05,cvRate:5.32},
+  {acct:'コラム配信（AGA）',  month:'12月', name:'ツゲイン',               sales:4800771, cv:430,  open:36.40, click:4.20,cvRate:4.56},
+  {acct:'コラム配信（AGA）',  month:'1月',  name:'デュタステリド＋ミノ',   sales:4802180, cv:461,  open:35.95, click:4.78,cvRate:4.38},
+  {acct:'コラム配信（AGA）',  month:'2月',  name:'ミノキシジルタブレット', sales:4837534, cv:442,  open:35.13, click:3.53,cvRate:5.47},
+  {acct:'コラム配信（AGA）',  month:'3月',  name:'フィナエイト',           sales:7034155, cv:506,  open:33.79, click:4.29,cvRate:5.29},
+  {acct:'購買サイクル（AGA）',month:'8月',  name:'シグル（モリンガ）',     sales:5285358, cv:350,  open:39.73, click:7.42,cvRate:8.79},
+  {acct:'購買サイクル（AGA）',month:'9月',  name:'シグル（モリンガ）',     sales:3126429, cv:247,  open:38.82, click:6.24,cvRate:11.25},
+  {acct:'購買サイクル（AGA）',month:'10月', name:'ヘアーオメガ3-in-1',     sales:10061652,cv:753,  open:39.50, click:8.34,cvRate:9.29},
+  {acct:'購買サイクル（AGA）',month:'11月', name:'ミノフィナ',             sales:15950577,cv:1193, open:39.41, click:10.14,cvRate:9.37},
+  {acct:'購買サイクル（AGA）',month:'12月', name:'シグル（モリンガ）',     sales:1426369, cv:138,  open:36.69, click:2.40,cvRate:6.98},
+  {acct:'購買サイクル（AGA）',month:'1月',  name:'ヘアーオメガ3-in-1',     sales:4358987, cv:369,  open:35.88, click:6.07,cvRate:6.79},
+  {acct:'購買サイクル（AGA）',month:'2月',  name:'ミノキシジル＋フィナ',   sales:3096359, cv:236,  open:36.82, click:3.11,cvRate:8.7},
+  {acct:'購買サイクル（AGA）',month:'3月',  name:'フィナクス＋ミノクソール',sales:4996665,cv:372,  open:34.94, click:5.97,cvRate:6.52},
+  {acct:'購買サイクル（ED）', month:'8月',  name:'アシュワガンダ',         sales:2691808, cv:196,  open:34.10, click:9.17,cvRate:5.03},
+  {acct:'購買サイクル（ED）', month:'9月',  name:'アシュワガンダ',         sales:1092803, cv:124,  open:35.34, click:8.02,cvRate:5.15},
+  {acct:'購買サイクル（ED）', month:'10月', name:'ロイヤルハニー',         sales:4509012, cv:426,  open:36.68, click:10.91,cvRate:4.7},
+  {acct:'購買サイクル（ED）', month:'11月', name:'バリフ',                 sales:8013929, cv:770,  open:36.56, click:12.55,cvRate:5.47},
+  {acct:'購買サイクル（ED）', month:'12月', name:'アシュワガンダ',         sales:935671,  cv:107,  open:34.25, click:3.56,cvRate:4.12},
+  {acct:'購買サイクル（ED）', month:'1月',  name:'ロイヤルハニー',         sales:1921635, cv:219,  open:32.36, click:5.02,cvRate:5.69},
+  {acct:'購買サイクル（ED）', month:'2月',  name:'バリフ',                 sales:2072886, cv:245,  open:37.30, click:5.96,cvRate:4.8},
+  {acct:'購買サイクル（ED）', month:'3月',  name:'タダポックス',           sales:3143952, cv:373,  open:32.25, click:11.22,cvRate:3.3},
+  {acct:'季節系（統合）',     month:'8月',  name:'BBXダイエットサプリ',    sales:12984980,cv:937,  open:23.28, click:3.88,cvRate:1.69},
+  {acct:'季節系（統合）',     month:'9月',  name:'ヘリオケア',             sales:2138800, cv:170,  open:19.28, click:2.26,cvRate:1.84},
+  {acct:'季節系（統合）',     month:'10月', name:'BIHAKUENホワイチュア',   sales:9656877, cv:901,  open:27.39, click:1.99,cvRate:2.96},
+  {acct:'季節系（統合）',     month:'11月', name:'シリマリン',             sales:8913934, cv:974,  open:27.48, click:2.17,cvRate:3.07},
+  {acct:'季節系（統合）',     month:'12月', name:'L-リジンプラス',         sales:9691492, cv:1102, open:27.31, click:2.30,cvRate:3.53},
+  {acct:'季節系（統合）',     month:'1月',  name:'ZINC（亜鉛）',           sales:8758085, cv:977,  open:27.56, click:1.99,cvRate:3.11},
+  {acct:'季節系（統合）',     month:'2月',  name:'ブレソール（ヒマラヤ）', sales:7870686, cv:928,  open:26.50, click:1.91,cvRate:3.43},
+  {acct:'季節系（統合）',     month:'3月',  name:'マルチビタミン',         sales:13174113,cv:1016, open:24.25, click:1.84,cvRate:1.92},
+];
+
+let s3active = new Set(S3_ACCTS);
+let s3charts = {};
+
+window.s3Toggle = function(btn){
+  const acct = btn.dataset.acct;
+  if(s3active.has(acct)){
+    if(s3active.size===1) return;
+    s3active.delete(acct);
+    btn.classList.remove('on');
+  } else {
+    s3active.add(acct);
+    btn.classList.add('on');
+  }
+  s3Render();
+};
+
+function s3Filtered(){ return s3raw.filter(d=>s3active.has(d.acct)); }
+
+function s3Render(){ s3Bubble(); s3Ranks(); s3RateBar(); }
+
+function s3Bubble(){
+  const data=s3Filtered();
+  const ds=S3_ACCTS.filter(a=>s3active.has(a)).map(a=>{
+    return {
+      label:a,
+      data:data.filter(d=>d.acct===a).map(d=>({x:d.cv,y:Math.round(d.sales/10000),r:Math.max(5,Math.round(d.open/2.5)),name:d.name,month:d.month,open:d.open,click:d.click,salesRaw:d.sales})),
+      backgroundColor:S3_C[a]+'88',borderColor:S3_C[a],borderWidth:1.5,
+    };
+  });
+  if(s3charts.bubble) s3charts.bubble.destroy();
+  s3charts.bubble=new Chart(document.getElementById('s3bubble'),{
+    type:'bubble',data:{datasets:ds},
+    options:{responsive:true,maintainAspectRatio:false,layout:{padding:20},
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>{const d=ctx.raw;return[d.name+'（'+ctx.dataset.label.replace('配信','').replace('サイクル','SC')+' '+d.month+'）','CV売上: ¥'+Math.round(d.salesRaw/10000).toLocaleString()+'万','CV数: '+d.x+'件','開封率: '+d.open+'%  クリック率: '+d.click+'%'];}}}},
+      scales:{x:{title:{display:true,text:'CV数（件）',font:{size:11}},ticks:{font:{size:10}}},y:{title:{display:true,text:'CV売上（万円）',font:{size:11}},ticks:{font:{size:10},callback:v=>v.toLocaleString()}}},
+    },
+    plugins:[{id:'lbl2',afterDraw(chart){const ctx2=chart.ctx;chart.data.datasets.forEach((ds2,di)=>{const meta=chart.getDatasetMeta(di);meta.data.forEach((pt,pi)=>{const d=ds2.data[pi];if(d.y>500){ctx2.save();ctx2.font='500 9px sans-serif';ctx2.fillStyle=S3_C[ds2.label];ctx2.textAlign='center';const short=d.name.length>6?d.name.slice(0,5)+'…':d.name;ctx2.fillText(short,pt.x,pt.y-pt.options.radius-4);ctx2.restore();}});})}}]
+  });
+}
+
+function s3Ranks(){
+  const data=s3Filtered();
+  const byProd={};
+  data.forEach(d=>{const k=d.name+'|'+d.acct;if(!byProd[k])byProd[k]={name:d.name,acct:d.acct,sales:0,cv:0,color:S3_C[d.acct]};byProd[k].sales+=d.sales;byProd[k].cv+=d.cv;});
+  const prods=Object.values(byProd);
+  const shortA=a=>a.replace('コラム配信','コラム').replace('購買サイクル','SC').replace('（統合）','');
+  const medals=['🥇','🥈','🥉','','','','',''];
+
+  const topS=[...prods].sort((a,b)=>b.sales-a.sales).slice(0,8);
+  const maxS=topS[0].sales;
+  document.getElementById('s3salesRank').innerHTML=topS.map((p,i)=>`
+    <div style="display:flex;align-items:center;gap:8px;margin:5px 0;">
+      <div style="width:16px;font-size:12px;text-align:center;">${medals[i]||i+1}</div>
+      <div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:500;color:${p.color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</div><div style="font-size:10px;color:#888780;">${shortA(p.acct)}</div></div>
+      <div style="flex:2;background:#f1efe8;border-radius:3px;height:16px;overflow:hidden;"><div style="height:100%;border-radius:3px;background:${p.color}99;width:${Math.round(p.sales/maxS*100)}%"></div></div>
+      <div style="font-size:11px;color:#888780;width:60px;text-align:right;">¥${Math.round(p.sales/10000).toLocaleString()}万</div>
+    </div>`).join('');
+
+  const topC=[...prods].sort((a,b)=>b.cv-a.cv).slice(0,8);
+  const maxC=topC[0].cv;
+  document.getElementById('s3cvRank').innerHTML=topC.map((p,i)=>`
+    <div style="display:flex;align-items:center;gap:8px;margin:5px 0;">
+      <div style="width:16px;font-size:12px;text-align:center;">${medals[i]||i+1}</div>
+      <div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:500;color:${p.color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</div><div style="font-size:10px;color:#888780;">${shortA(p.acct)}</div></div>
+      <div style="flex:2;background:#f1efe8;border-radius:3px;height:16px;overflow:hidden;"><div style="height:100%;border-radius:3px;background:${p.color}99;width:${Math.round(p.cv/maxC*100)}%"></div></div>
+      <div style="font-size:11px;color:#888780;width:45px;text-align:right;">${p.cv}件</div>
+    </div>`).join('');
+}
+
+function s3RateBar(){ switchAttr(window._s3AttrIdx||0); }
+
+window._s3AttrIdx = 0;
+window.switchAttr = function(idx){
+  window._s3AttrIdx = idx;
+  [0,1,2].forEach(function(i){
+    var btn = document.getElementById('attrBtn'+i);
+    if(btn) btn.classList.toggle('on', i===idx);
+  });
+
+  var cvRateTable = {
+    'コラム配信（ED）':   [1.58,0.54,2.22,1.78,2.86,2.97,2.57,3.19],
+    'コラム配信（AGA）':  [2.54,5.47,3.83,5.32,4.56,4.38,5.47,5.29],
+    '購買サイクル（AGA）':[8.79,11.25,9.29,9.37,6.98,6.79,8.70,6.52],
+    '購買サイクル（ED）': [5.03,5.15,4.70,5.47,4.12,5.69,4.80,3.30],
+    '季節系（統合）':     [1.69,1.84,2.96,3.07,3.53,3.11,3.43,1.92],
+  };
+  var openTable = {
+    'コラム配信（ED）':   [27.08,27.25,31.19,30.45,30.69,29.84,29.89,28.53],
+    'コラム配信（AGA）':  [38.15,37.26,38.37,38.27,36.40,35.95,35.13,33.79],
+    '購買サイクル（AGA）':[39.73,38.82,39.50,39.41,36.69,35.88,36.82,34.94],
+    '購買サイクル（ED）': [34.10,35.34,36.68,36.56,34.25,32.36,37.30,32.25],
+    '季節系（統合）':     [23.28,19.28,27.39,27.48,27.31,27.56,26.50,24.25],
+  };
+  var clickTable = {
+    'コラム配信（ED）':   [12.28,10.59,6.06,6.96,4.63,4.40,6.57,5.20],
+    'コラム配信（AGA）':  [10.26,6.01,5.38,5.05,4.20,4.78,3.53,4.29],
+    '購買サイクル（AGA）':[7.42,6.24,8.34,10.14,2.40,6.07,3.11,5.97],
+    '購買サイクル（ED）': [9.17,8.02,10.91,12.55,3.56,5.02,5.96,11.22],
+    '季節系（統合）':     [3.88,2.26,1.99,2.17,2.30,1.99,1.91,1.84],
+  };
+  var prodNames = {
+    'コラム配信（ED）':   ['スーパーカマグラ','バイアグラ','バイアグラ','バイアグラ','訴求なし','タダライト','タダライト','バイスマ'],
+    'コラム配信（AGA）':  ['ミノキシジル全般','ミノフィナ','ノキシジル','デュタストロン','ツゲイン','デュタ+ミノ','ミノキシジル錠','フィナエイト'],
+    '購買サイクル（AGA）':['シグル','シグル','ヘアーオメガ','ミノフィナ','シグル','ヘアーオメガ','ミノキシ+フィナ','フィナクス'],
+    '購買サイクル（ED）': ['アシュワガンダ','アシュワガンダ','ロイヤルハニー','バリフ','アシュワガンダ','ロイヤルハニー','バリフ','タダポックス'],
+    '季節系（統合）':     ['BBXサプリ','ヘリオケア','BIHAKUEN','シリマリン','L-リジン','ZINC','ブレソール','マルチビタミン'],
+  };
+  var months8 = ['8月','9月','10月','11月','12月','1月','2月','3月'];
+
+  // 属性グループ定義
+  var attrGroups = [
+    { label:'ED', accts:['コラム配信（ED）','購買サイクル（ED）'], colors:{'コラム配信（ED）':'#1D9E75','購買サイクル（ED）':'#BA7517'} },
+    { label:'AGA', accts:['コラム配信（AGA）','購買サイクル（AGA）'], colors:{'コラム配信（AGA）':'#7F77DD','購買サイクル（AGA）':'#D85A30'} },
+    { label:'季節', accts:['季節系（統合）'], colors:{'季節系（統合）':'#378ADD'} },
+  ];
+  var group = attrGroups[idx];
+
+  // サマリーテキスト
+  var summaries = [
+    'EDはクリック率が高く（平均6〜12%）、クリックから購入への転換が強い属性。コラム配信は開封率27〜31%で安定。購買サイクルはバリフ・ロイヤルハニーなど商品によってCV率が大きく変動（3〜5%台）。タダライト・バイスマは直近でCV率が改善傾向。',
+    'AGAは開封率が高く（34〜40%）、メールを開封されやすい優良属性。ただしクリック率は3〜10%と商品差が大きい。購買サイクルのミノフィナ（11月）はCV率11%超と突出。コラムはデュタストロン・ミノフィナ系が安定してCV率4〜5%台をキープ。',
+    '季節商品は開封率19〜27%とやや低めだが、配信数が多く絶対数のCV数は大きい。クリック率は2%前後と低いが、CV率（直接CV÷クリック）は1〜3%台で安定。ZINC・L-リジン・ブレソールあたりが安定商品。季節性が強く月によって売上の振れ幅が大きい。',
+  ];
+  document.getElementById('attrSummary').textContent = summaries[idx];
+
+  var labels=[], openVals=[], clickVals=[], cvRateVals=[];
+  var openColors=[], clickColors=[], cvColors=[];
+
+  group.accts.forEach(function(a){
+    var col = group.colors[a];
+    months8.forEach(function(m,i){
+      labels.push([prodNames[a][i], a.replace('コラム配信','コラム').replace('購買サイクル','SC')+' '+m]);
+      openVals.push(openTable[a][i]);
+      clickVals.push(clickTable[a][i]);
+      cvRateVals.push(cvRateTable[a][i]);
+      openColors.push(col+'cc');
+      clickColors.push(col+'77');
+      cvColors.push(col+'44');
+    });
+  });
+
+  var barH = labels.length * 40 + 80;
+  document.getElementById('s3rateBar').parentElement.style.height = Math.min(Math.max(barH, 280), 400) + 'px';
+
+  if(s3charts.rate) s3charts.rate.destroy();
+  s3charts.rate = new Chart(document.getElementById('s3rateBar'),{
+    type:'bar',
+    data:{labels:labels,datasets:[
+      {label:'開封率',data:openVals,backgroundColor:openColors,borderRadius:3},
+      {label:'クリック率',data:clickVals,backgroundColor:clickColors,borderRadius:3},
+      {label:'CV率（直接CV÷クリック）',data:cvRateVals,backgroundColor:cvColors,borderWidth:1,borderColor:cvColors.map(function(c){return c.slice(0,7);}),borderRadius:3},
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{
+        legend:{display:true,position:'top',labels:{font:{size:11},boxWidth:12,padding:16}},
+        tooltip:{callbacks:{
+          title:function(ctx){
+            var lbl = ctx[0].chart.data.labels[ctx[0].dataIndex];
+            return Array.isArray(lbl)?lbl.join(' / '):lbl;
+          },
+          label:function(ctx){return ctx.dataset.label+': '+Math.round(ctx.parsed.y*100)/100+'%';},
+        }}
+      },
+      scales:{
+        x:{ticks:{font:{size:9},maxRotation:60,minRotation:45,autoSkip:false},grid:{display:false}},
+        y:{ticks:{font:{size:10},callback:function(v){return v+'%';}},title:{display:true,text:'%',font:{size:10}},grid:{color:'rgba(0,0,0,0.04)'},min:0},
+      }
+    }
+  });
+};
+
+const origSwitch = window.switchSheet;
+window.switchSheet = function(id, tab){
+  origSwitch(id, tab);
+  if(id==='s3') s3Render();
+};
+
+})();
+</script>
+
+
+<!-- Sheet 4: 季節商品分析 -->
+<div class="sheet" id="s4">
+  <div style="margin-bottom:16px;">
+    <div style="font-size:18px;font-weight:500;margin-bottom:4px;">季節商品 ファネル分析</div>
+    <div style="font-size:13px;color:#888780;margin-bottom:12px;">配信数 &#8594; 開封 &#8594; クリック &#8594; 直接CV &#8594; 間接CV &#8594; 売上</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;" id="s4monthBtns"></div>
+  </div>
+  <div id="s4funnel" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:16px;"></div>
+  <div id="s4productBar" style="background:#fff;border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:flex;align-items:center;gap:16px;flex-wrap:wrap;"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+    <div class="card">
+      <div class="card-head">ファネル転換率 <span class="badge" style="background:#E6F1FB;color:#0C447C;">各ステップの通過率</span></div>
+      <div style="position:relative;height:220px;"><canvas id="s4funnelChart" role="img" aria-label="ファネル">ファネル。</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head">直接CV vs 間接CV <span class="badge" style="background:#EAF3DE;color:#27500A;">月別積み上げ</span></div>
+      <div style="position:relative;height:220px;"><canvas id="s4cvChart" role="img" aria-label="CV">CV数。</canvas></div>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:12px;">
+    <div class="card-head">月別 全ファネル推移 <span class="badge" style="background:#FAEEDA;color:#633806;">配信&#8594;開封&#8594;クリック&#8594;CV</span></div>
+    <div style="position:relative;height:260px;"><canvas id="s4trendChart" role="img" aria-label="推移">推移。</canvas></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+    <div class="card">
+      <div class="card-head">売上内訳 <span class="badge" style="background:#EEEDFE;color:#3C3489;">直接CV / 間接CV 月別</span></div>
+      <div style="position:relative;height:200px;"><canvas id="s4salesChart" role="img" aria-label="売上">売上。</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head">CV単価（売上÷CV数） <span class="badge" style="background:#FAECE7;color:#712B13;">月別</span></div>
+      <div style="position:relative;height:200px;"><canvas id="s4cpaChart" role="img" aria-label="CV単価">CV単価。</canvas></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+var S4D={
+'8\u6708':{p:'BBX\u30c0\u30a4\u30a8\u30c3\u30c8\u30b5\u30d7\u30ea',dv:1079885,op:251257,cl:41900,dCV:707,iCV:230,tCV:937,dS:5558264,iS:7426716,tS:12984980},
+'9\u6708':{p:'\u30d8\u30ea\u30aa\u30b1\u30a2',dv:261632,op:50446,cl:5913,dCV:109,iCV:61,tCV:170,dS:1162930,iS:975870,tS:2138800},
+'10\u6708':{p:'BIHAKUEN',dv:1062908,op:291099,cl:21152,dCV:627,iCV:274,tCV:901,dS:6805077,iS:2851800,tS:9656877},
+'11\u6708':{p:'\u30b7\u30ea\u30de\u30ea\u30f3',dv:1069855,op:294047,cl:23216,dCV:712,iCV:262,tCV:974,dS:6433812,iS:2480122,tS:8913934},
+'12\u6708':{p:'L-\u30ea\u30b8\u30f3\u30d7\u30e9\u30b9',dv:1087844,op:297040,cl:25020,dCV:883,iCV:219,tCV:1102,dS:7761795,iS:1929697,tS:9691492},
+'1\u6708':{p:'ZINC',dv:1083027,op:298484,cl:21552,dCV:671,iCV:306,tCV:977,dS:5945093,iS:2812992,tS:8758085},
+'2\u6708':{p:'\u30d6\u30ec\u30bd\u30fc\u30eb',dv:1079885,op:286151,cl:20626,dCV:707,iCV:221,tCV:928,dS:5869563,iS:2001123,tS:7870686},
+'3\u6708':{p:'\u30de\u30eb\u30c1\u30d3\u30bf\u30df\u30f3',dv:1075681,op:253253,cl:19793,dCV:380,iCV:113,tCV:493,dS:4225642,iS:1245569,tS:5471211}
+};
+var S4M=['8\u6708','9\u6708','10\u6708','11\u6708','12\u6708','1\u6708','2\u6708','3\u6708'];
+var COL='#378ADD';
+var s4c={};
+var s4cur=S4M[0];
+
+function rnd(n){return Math.round(n);}
+function pct(a,b){return b?Math.round(a/b*1000)/10:0;}
+function fmtN(n){return rnd(n).toLocaleString();}
+function fmtY(n){return '\u00a5'+rnd(n/10000).toLocaleString()+'\u4e07';}
+
+var wrap=document.getElementById('s4monthBtns');
+S4M.forEach(function(m){
+  var btn=document.createElement('button');
+  btn.className='s3btn';
+  btn.id='s4b'+m;
+  btn.textContent=m;
+  btn.style.borderColor=COL;
+  btn.style.color='#0C447C';
+  btn.addEventListener('click',function(){s4Sel(m);});
+  wrap.appendChild(btn);
+});
+
+window.s4Sel=function(m){
+  s4cur=m;
+  S4M.forEach(function(mo){
+    var b=document.getElementById('s4b'+mo);
+    if(b){b.classList.toggle('on',mo===m);b.style.background=mo===m?'#E6F1FB':'transparent';}
+  });
+  s4Funnel(m);
+  s4FunnelChart(m);
+};
+
+function s4Funnel(m){
+  var d=S4D[m];
+  var or=pct(d.op,d.dv),cr=pct(d.cl,d.op),dr=pct(d.dCV,d.cl),ir=pct(d.iCV,d.cl);
+  var cpa=d.tCV>0?rnd(d.tS/d.tCV):0;
+  var labels=['\u914d\u4fe1\u6570','\u958b\u5c01\u6570','\u30af\u30ea\u30c3\u30af\u6570','\u76f4\u63a5CV\u6570','\u9593\u63a5CV\u6570','\u5408\u8a08\u58f2\u4e0a'];
+  var vals=[fmtN(d.dv)+'&#x901a;',fmtN(d.op)+'&#x4eba;',fmtN(d.cl)+'&#x56de;',d.dCV+'&#x4ef6;',d.iCV+'&#x4ef6;',fmtY(d.tS)];
+  var subs=['','\u958b\u5c01\u7387 '+or+'%','CTR '+cr+'%','CVR '+dr+'%','CVR '+ir+'%','CV\u5358\u4fa1 '+fmtN(cpa)+'\u5186'];
+  var cols=['#378ADD','#1D9E75','#7F77DD','#D85A30','#BA7517','#E24B4A'];
+  var fn=document.getElementById('s4funnel');
+  fn.innerHTML='';
+  labels.forEach(function(lb,i){
+    var div=document.createElement('div');
+    div.style.cssText='background:#fff;border-radius:10px;padding:12px 8px;box-shadow:0 1px 3px rgba(0,0,0,.06);border-top:3px solid '+cols[i]+';text-align:center;position:relative;';
+    if(i>0){var arr=document.createElement('div');arr.style.cssText='position:absolute;left:-9px;top:50%;transform:translateY(-50%);font-size:14px;color:#D3D1C7;';arr.innerHTML='&#9658;';div.appendChild(arr);}
+    var lbEl=document.createElement('div');lbEl.style.cssText='font-size:10px;color:#888780;margin-bottom:4px;';lbEl.textContent=lb;div.appendChild(lbEl);
+    var vEl=document.createElement('div');vEl.style.cssText='font-size:14px;font-weight:500;color:'+cols[i]+';';vEl.innerHTML=vals[i];div.appendChild(vEl);
+    if(subs[i]){var sEl=document.createElement('div');sEl.style.cssText='font-size:10px;color:#888780;margin-top:3px;';sEl.textContent=subs[i];div.appendChild(sEl);}
+    fn.appendChild(div);
+  });
+  var pb=document.getElementById('s4productBar');
+  pb.innerHTML='<div style="font-size:11px;color:#888780;">\u5f53\u6708\u5546\u54c1</div>'+
+    '<div style="font-size:15px;font-weight:500;color:'+COL+';">'+d.p+'</div>'+
+    '<div style="width:1px;height:24px;background:#D3D1C7;"></div>'+
+    '<div style="font-size:11px;color:#888780;">\u76f4\u63a5CV\u58f2\u4e0a</div><div style="font-size:14px;font-weight:500;">'+fmtY(d.dS)+'</div>'+
+    '<div style="font-size:11px;color:#888780;">\u9593\u63a5CV\u58f2\u4e0a</div><div style="font-size:14px;font-weight:500;">'+fmtY(d.iS)+'</div>'+
+    '<div style="font-size:11px;color:#888780;">\u5408\u8a08\u58f2\u4e0a</div><div style="font-size:14px;font-weight:500;color:#D85A30;">'+fmtY(d.tS)+'</div>';
+}
+
+function s4FunnelChart(m){
+  var d=S4D[m];
+  var vals=[d.dv,d.op,d.cl,d.dCV,d.iCV,d.tCV];
+  var lbls=['\u914d\u4fe1\u6570','\u958b\u5c01\u6570','\u30af\u30ea\u30c3\u30af\u6570','\u76f4\u63a5CV\u6570','\u9593\u63a5CV\u6570','\u5408\u8a08CV\u6570'];
+  var cols=['#378ADD','#1D9E75','#7F77DD','#D85A30','#BA7517','#E24B4A'];
+  var pcts=[100,pct(d.op,d.dv),pct(d.cl,d.op),pct(d.dCV,d.cl),pct(d.iCV,d.cl),pct(d.tCV,d.cl)];
+  if(s4c.fn)s4c.fn.destroy();
+  s4c.fn=new Chart(document.getElementById('s4funnelChart'),{
+    type:'bar',
+    data:{labels:lbls,datasets:[{data:vals,backgroundColor:cols.map(function(c){return c+'bb';}),borderColor:cols,borderWidth:1.5,borderRadius:4}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:function(ctx){return [' '+lbls[ctx.dataIndex]+': '+fmtN(ctx.parsed.y),' \u524d\u30b9\u30c6\u30c3\u30d7\u6bd4: '+pcts[ctx.dataIndex]+'%'];}}}},
+      scales:{x:{ticks:{font:{size:9}},grid:{display:false}},
+        y:{type:'logarithmic',ticks:{font:{size:9},callback:function(v){if(v===1000000)return '100\u4e07';if(v===100000)return '10\u4e07';if(v===10000)return '1\u4e07';if(v===1000)return '1\u5343';if(v===100)return '100';return '';}},title:{display:true,text:'\u5bfe\u6570\u30b9\u30b1\u30fc\u30eb',font:{size:9}}}}
+    }
+  });
+}
+
+function s4All(){
+  var dvs=[],ops=[],cls=[],dCVs=[],iCVs=[],dSs=[],iSs=[],cpas=[],ps=[];
+  S4M.forEach(function(m){
+    var d=S4D[m];
+    dvs.push(rnd(d.dv/10000));ops.push(rnd(d.op/10000));cls.push(rnd(d.cl/1000));
+    dCVs.push(d.dCV);iCVs.push(d.iCV);
+    dSs.push(rnd(d.dS/10000));iSs.push(rnd(d.iS/10000));
+    cpas.push(d.tCV>0?rnd(d.tS/d.tCV):0);ps.push(d.p);
+  });
+  if(s4c.tr)s4c.tr.destroy();
+  s4c.tr=new Chart(document.getElementById('s4trendChart'),{
+    type:'bar',
+    data:{labels:S4M,datasets:[
+      {label:'\u914d\u4fe1\u6570(\u4e07\u901a)',data:dvs,backgroundColor:'#378ADD33',borderColor:'#378ADD',borderWidth:1.5,borderRadius:3,yAxisID:'yL'},
+      {label:'\u958b\u5c01\u6570(\u4e07\u4eba)',data:ops,backgroundColor:'#1D9E7566',borderColor:'#1D9E75',borderWidth:1.5,borderRadius:3,yAxisID:'yL'},
+      {label:'\u30af\u30ea\u30c3\u30af\u6570(\u5343)',data:cls,type:'line',borderColor:'#7F77DD',backgroundColor:'transparent',pointRadius:4,borderWidth:2,tension:0.3,yAxisID:'yR'},
+      {label:'\u76f4\u63a5CV\u6570',data:dCVs,type:'line',borderColor:'#D85A30',backgroundColor:'transparent',pointRadius:4,borderWidth:2,tension:0.3,borderDash:[4,3],yAxisID:'yR'},
+      {label:'\u9593\u63a5CV\u6570',data:iCVs,type:'line',borderColor:'#BA7517',backgroundColor:'transparent',pointRadius:4,borderWidth:2,tension:0.3,borderDash:[2,2],yAxisID:'yR'}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:true,position:'top',labels:{font:{size:10},boxWidth:10,padding:12}},tooltip:{mode:'index',callbacks:{title:function(ctx){return S4M[ctx[0].dataIndex]+' / '+ps[ctx[0].dataIndex];}}}},
+      scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},
+        yL:{type:'linear',position:'left',title:{display:true,text:'\u4e07\u901a/\u4e07\u4eba',font:{size:9}},ticks:{font:{size:9}},grid:{color:'rgba(0,0,0,0.04)'}},
+        yR:{type:'linear',position:'right',title:{display:true,text:'\u4ef6\u6570',font:{size:9}},ticks:{font:{size:9}},grid:{display:false}}}
+    }
+  });
+  if(s4c.cv)s4c.cv.destroy();
+  s4c.cv=new Chart(document.getElementById('s4cvChart'),{
+    type:'bar',
+    data:{labels:S4M,datasets:[
+      {label:'\u76f4\u63a5CV',data:dCVs,backgroundColor:'#D85A30bb',borderRadius:4,stack:'s'},
+      {label:'\u9593\u63a5CV',data:iCVs,backgroundColor:'#BA7517bb',borderRadius:4,stack:'s'}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:true,position:'top',labels:{font:{size:10},boxWidth:10}},tooltip:{mode:'index',callbacks:{title:function(ctx){return S4M[ctx[0].dataIndex]+' '+ps[ctx[0].dataIndex];}}}},
+      scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10}},title:{display:true,text:'\u4ef6',font:{size:10}}}}
+    }
+  });
+  if(s4c.sl)s4c.sl.destroy();
+  s4c.sl=new Chart(document.getElementById('s4salesChart'),{
+    type:'bar',
+    data:{labels:S4M,datasets:[
+      {label:'\u76f4\u63a5CV\u58f2\u4e0a',data:dSs,backgroundColor:'#D85A30bb',borderRadius:4,stack:'s'},
+      {label:'\u9593\u63a5CV\u58f2\u4e0a',data:iSs,backgroundColor:'#BA7517bb',borderRadius:4,stack:'s'}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:true,position:'top',labels:{font:{size:10},boxWidth:10}},tooltip:{mode:'index',callbacks:{title:function(ctx){return S4M[ctx[0].dataIndex]+' '+ps[ctx[0].dataIndex];},label:function(ctx){return ' '+ctx.dataset.label+': '+ctx.parsed.y.toLocaleString()+'\u4e07\u5186';}}}},
+      scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10},callback:function(v){return v+'\u4e07';}},title:{display:true,text:'\u4e07\u5186',font:{size:10}}}}
+    }
+  });
+  if(s4c.cp)s4c.cp.destroy();
+  s4c.cp=new Chart(document.getElementById('s4cpaChart'),{
+    type:'bar',
+    data:{labels:S4M,datasets:[{label:'CV\u5358\u4fa1(\u5186)',data:cpas,backgroundColor:cpas.map(function(v){return '#378ADD'+(v>12000?'ff':v>8000?'bb':'77');}),borderColor:'#378ADD',borderWidth:1,borderRadius:4}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{title:function(ctx){return S4M[ctx[0].dataIndex]+' '+ps[ctx[0].dataIndex];},label:function(ctx){return ' CV\u5358\u4fa1: '+fmtN(ctx.parsed.y)+'\u5186';}}}},
+      scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{ticks:{font:{size:10},callback:function(v){return v.toLocaleString()+'\u5186';}},title:{display:true,text:'\u5186/CV',font:{size:10}}}}
+    }
+  });
+}
+var _sw4=window.switchSheet;
+window.switchSheet=function(id,tab){_sw4(id,tab);if(id==='s4'){s4Sel(s4cur);s4All();}};
+setTimeout(function(){s4Sel(S4M[0]);},200);
+})();
+</script>
+
+<div class="sheet" id="s5">
+  <div style="margin-bottom:16px;">
+    <div style="font-size:18px;font-weight:500;margin-bottom:4px;">💊 ED ファネル分析（コラム＋購買サイクル合算）</div>
+    <div style="font-size:13px;color:#888780;margin-bottom:12px;">配信数 &#8594; 開封 &#8594; クリック &#8594; 直接CV &#8594; 間接CV &#8594; 売上</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;" id="s5mb"></div>
+  </div>
+  <div id="s5fn" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:16px;"></div>
+  <div id="s5pb" style="background:#fff;border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:flex;align-items:center;gap:14px;flex-wrap:wrap;"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+    <div class="card"><div class="card-head">ファネル転換率 <span class="badge" style="background:#E6F1FB;color:#0C447C;">各ステップ</span></div><div style="position:relative;height:220px;"><canvas id="s5fc" role="img" aria-label="ファネル">.</canvas></div></div>
+    <div class="card"><div class="card-head">直接CV vs 間接CV <span class="badge" style="background:#EAF3DE;color:#27500A;">月別</span></div><div style="position:relative;height:220px;"><canvas id="s5cc" role="img" aria-label="CV">.</canvas></div></div>
+  </div>
+  <div class="card" style="margin-bottom:12px;"><div class="card-head">月別 全ファネル推移</div><div style="position:relative;height:260px;"><canvas id="s5tc" role="img" aria-label="推移">.</canvas></div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+    <div class="card"><div class="card-head">売上内訳（直接CV / 間接CV）</div><div style="position:relative;height:200px;"><canvas id="s5sc" role="img" aria-label="売上">.</canvas></div></div>
+    <div class="card"><div class="card-head">CV単価（売上÷CV数）</div><div style="position:relative;height:200px;"><canvas id="s5cp" role="img" aria-label="CPA">.</canvas></div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+    <div class="card"><div class="card-head">コラム vs 購買SC — CV売上比較</div><div style="position:relative;height:200px;"><canvas id="s5ac" role="img" aria-label="比較">.</canvas></div></div>
+    <div class="card"><div class="card-head">コラム vs 購買SC — CV率推移</div><div style="position:relative;height:200px;"><canvas id="s5cr" role="img" aria-label="CVR">.</canvas></div></div>
+  </div>
+</div>
+<script>
+(function(){
+var s5M=['8月','9月','10月','11月','12月','1月','2月','3月'];
+var s5c={};var s5cur=s5M[0];
+var s5D={'8月':{dv:154701,op:43171,cl:18431,dCV:348,iCV:457,tCV:805,dS:3699063,iS:4163441,tS:7862504,p1:'スーパーカマグラ',p2:'アシュワガンダ'},'9月':{dv:450231,op:123408,cl:47175,dCV:328,iCV:140,tCV:468,dS:3369132,iS:1533010,tS:4902142,p1:'バイアグラ',p2:'アシュワガンダ'},'10月':{dv:481183,op:153546,cl:32233,dCV:887,iCV:370,tCV:1257,dS:8126837,iS:3799802,tS:11926639,p1:'バイアグラ',p2:'ロイヤルハニー'},'11月':{dv:441980,op:138219,cl:34087,dCV:883,iCV:641,tCV:1524,dS:7424755,iS:6313836,tS:13738591,p1:'バイアグラ',p2:'バリフ'},'12月':{dv:485019,op:150778,cl:21873,dCV:651,iCV:258,tCV:909,dS:4945919,iS:2409869,tS:7355788,p1:'訴求なし',p2:'アシュワガンダ'},'1月':{dv:485532,op:146260,cl:21704,dCV:719,iCV:264,tCV:983,dS:5670490,iS:2262841,tS:7933331,p1:'タダライト',p2:'ロイヤルハニー'},'2月':{dv:492484,op:151824,cl:31974,dCV:905,iCV:356,tCV:1261,dS:7087228,iS:3010315,tS:10097543,p1:'タダライト',p2:'バリフ'},'3月':{dv:487284,op:141467,cl:29293,dCV:943,iCV:329,tCV:1272,dS:8333222,iS:3083351,tS:11416573,p1:'バイスマ',p2:'タダポックス'}};
+var s5A1S=[5170696,3809339,7417627,5724662,6420117,6011696,8024657,8272621];
+var s5A2S=[2691808,1092803,4509012,8013929,935671,1921635,2072886,3143952];
+var s5A1R=[1.58,0.54,2.22,1.78,2.86,2.97,2.57,3.19];
+var s5A2R=[5.03,5.15,4.7,5.47,4.12,5.69,4.8,3.3];
+function s5r(n){return Math.round(n);}
+function s5p(a,b){return b?Math.round(a/b*1000)/10:0;}
+function s5fN(n){return s5r(n).toLocaleString();}
+function s5fY(n){return "\u00a5"+s5r(n/10000).toLocaleString()+"\u4e07";}
+var _ws5=document.getElementById("s5mb");s5M.forEach(function(m){var b=document.createElement("button");b.className="s3btn";b.id="s5bt"+m;b.textContent=m;b.style.borderColor="#1D9E75";b.style.color="#0C447C";b.addEventListener("click",function(){s5S(m);});_ws5.appendChild(b);});
+window.s5S=function(m){s5cur=m;s5M.forEach(function(mo){var b=document.getElementById("s5bt"+mo);if(b){b.classList.toggle("on",mo===m);b.style.background=mo===m?"#E6F1FB":"transparent";}});s5F(m);s5FC(m);};
+function s5F(m){var d=s5D[m];var or=s5p(d.op,d.dv),cr=s5p(d.cl,d.op),dr=s5p(d.dCV,d.cl),ir=s5p(d.iCV,d.cl);var cpa=d.tCV>0?s5r(d.tS/d.tCV):0;var cols=["#378ADD","#1D9E75","#7F77DD","#D85A30","#BA7517","#E24B4A"];var lbs=["\u914d\u4fe1\u6570","\u958b\u5c01\u6570","\u30af\u30ea\u30c3\u30af\u6570","\u76f4\u63a5CV","\u9593\u63a5CV","\u5408\u8a08\u58f2\u4e0a"];var vs=[s5fN(d.dv)+"&#x901a;",s5fN(d.op)+"&#x4eba;",s5fN(d.cl)+"&#x56de;",d.dCV+"&#x4ef6;",d.iCV+"&#x4ef6;",s5fY(d.tS)];var ss=["","\u958b\u5c01\u7387 "+or+"%","CTR "+cr+"%","CVR "+dr+"%","CVR "+ir+"%","CPA "+s5fN(cpa)+"\u5186"];var fn=document.getElementById("s5fn");fn.innerHTML="";lbs.forEach(function(lb,i){var dv=document.createElement("div");dv.style.cssText="background:#fff;border-radius:10px;padding:12px 8px;box-shadow:0 1px 3px rgba(0,0,0,.06);border-top:3px solid "+cols[i]+";text-align:center;position:relative;";if(i>0){var ar=document.createElement("div");ar.style.cssText="position:absolute;left:-9px;top:50%;transform:translateY(-50%);font-size:14px;color:#D3D1C7;";ar.innerHTML="&#9658;";dv.appendChild(ar);}var le=document.createElement("div");le.style.cssText="font-size:10px;color:#888780;margin-bottom:4px;";le.textContent=lb;dv.appendChild(le);var ve=document.createElement("div");ve.style.cssText="font-size:14px;font-weight:500;color:"+cols[i]+";";ve.innerHTML=vs[i];dv.appendChild(ve);if(ss[i]){var se=document.createElement("div");se.style.cssText="font-size:10px;color:#888780;margin-top:3px;";se.textContent=ss[i];dv.appendChild(se);}fn.appendChild(dv);});document.getElementById("s5pb").innerHTML="<div style=\"font-size:11px;color:#888780;\">\u30b3\u30e9\u30e0</div>"+"<div style=\"font-size:13px;font-weight:500;color:#1D9E75\">"+d.p1+"</div>"+"<div style=\"width:1px;height:24px;background:#D3D1C7;\"></div>"+"<div style=\"font-size:11px;color:#888780;\">\u8cfc\u8cb7SC</div>"+"<div style=\"font-size:13px;font-weight:500;color:#BA7517\">"+d.p2+"</div>"+"<div style=\"width:1px;height:24px;background:#D3D1C7;\"></div>"+"<div style=\"font-size:11px;color:#888780;\">\u5408\u8a08\u58f2\u4e0a</div>"+"<div style=\"font-size:14px;font-weight:500;color:#D85A30;\">"+s5fY(d.tS)+"</div>";}
+function s5FC(m){var d=s5D[m];var vs=[d.dv,d.op,d.cl,d.dCV,d.iCV,d.tCV];var lb=["\u914d\u4fe1\u6570","\u958b\u5c01\u6570","\u30af\u30ea\u30c3\u30af","\u76f4\u63a5CV","\u9593\u63a5CV","\u5408\u8a08CV"];var cs=["#378ADD","#1D9E75","#7F77DD","#D85A30","#BA7517","#E24B4A"];var pts=[100,s5p(d.op,d.dv),s5p(d.cl,d.op),s5p(d.dCV,d.cl),s5p(d.iCV,d.cl),s5p(d.tCV,d.cl)];if(s5c.fc)s5c.fc.destroy();s5c.fc=new Chart(document.getElementById("s5fc"),{type:"bar",data:{labels:lb,datasets:[{data:vs,backgroundColor:cs.map(function(c){return c+"bb";}),borderColor:cs,borderWidth:1.5,borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:function(ctx){return [" "+lb[ctx.dataIndex]+": "+s5fN(ctx.parsed.y)," \u524d\u30b9\u30c6\u30c3\u30d7\u6bd4: "+pts[ctx.dataIndex]+"%"];}}}},scales:{x:{ticks:{font:{size:9}},grid:{display:false}},y:{type:"logarithmic",ticks:{font:{size:9},callback:function(v){if(v===1000000)return "100\u4e07";if(v===100000)return "10\u4e07";if(v===10000)return "1\u4e07";if(v===1000)return "1\u5343";if(v===100)return "100";return "";}}}}}});}
+function s5A(){var dvs=[],ops=[],cls=[],dCVs=[],iCVs=[],dSs=[],iSs=[],cpas=[];s5M.forEach(function(m){var d=s5D[m];dvs.push(s5r(d.dv/10000));ops.push(s5r(d.op/10000));cls.push(s5r(d.cl/1000));dCVs.push(d.dCV);iCVs.push(d.iCV);dSs.push(s5r(d.dS/10000));iSs.push(s5r(d.iS/10000));cpas.push(d.tCV>0?s5r(d.tS/d.tCV):0);});if(s5c.tc)s5c.tc.destroy();s5c.tc=new Chart(document.getElementById("s5tc"),{type:"bar",data:{labels:s5M,datasets:[{label:"\u914d\u4fe1(\u4e07)",data:dvs,backgroundColor:"#378ADD33",borderColor:"#378ADD",borderWidth:1.5,borderRadius:3,yAxisID:"yL"},{label:"\u958b\u5c01(\u4e07)",data:ops,backgroundColor:"#1D9E7566",borderColor:"#1D9E75",borderWidth:1.5,borderRadius:3,yAxisID:"yL"},{label:"\u30af\u30ea\u30c3\u30af(\u5343)",data:cls,type:"line",borderColor:"#7F77DD",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,yAxisID:"yR"},{label:"\u76f4\u63a5CV",data:dCVs,type:"line",borderColor:"#D85A30",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,borderDash:[4,3],yAxisID:"yR"},{label:"\u9593\u63a5CV",data:iCVs,type:"line",borderColor:"#BA7517",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,borderDash:[2,2],yAxisID:"yR"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10,padding:10}},tooltip:{mode:"index"}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},yL:{type:"linear",position:"left",title:{display:true,text:"\u4e07",font:{size:9}},ticks:{font:{size:9}},grid:{color:"rgba(0,0,0,0.04)"}},yR:{type:"linear",position:"right",title:{display:true,text:"\u4ef6",font:{size:9}},ticks:{font:{size:9}},grid:{display:false}}}}});if(s5c.cc)s5c.cc.destroy();s5c.cc=new Chart(document.getElementById("s5cc"),{type:"bar",data:{labels:s5M,datasets:[{label:"\u76f4\u63a5CV",data:dCVs,backgroundColor:"#D85A30bb",borderRadius:4,stack:"s"},{label:"\u9593\u63a5CV",data:iCVs,backgroundColor:"#BA7517bb",borderRadius:4,stack:"s"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{mode:"index"}},scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10}},title:{display:true,text:"\u4ef6",font:{size:10}}}}}});if(s5c.sc)s5c.sc.destroy();s5c.sc=new Chart(document.getElementById("s5sc"),{type:"bar",data:{labels:s5M,datasets:[{label:"\u76f4\u63a5CV\u58f2\u4e0a",data:dSs,backgroundColor:"#D85A30bb",borderRadius:4,stack:"s"},{label:"\u9593\u63a5CV\u58f2\u4e0a",data:iSs,backgroundColor:"#BA7517bb",borderRadius:4,stack:"s"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{mode:"index",callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+ctx.parsed.y.toLocaleString()+"\u4e07\u5186";}}}},scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10},callback:function(v){return v+"\u4e07";}},title:{display:true,text:"\u4e07\u5186",font:{size:10}}}}}});if(s5c.cp)s5c.cp.destroy();var s5ColCPA=[8490,11074,8937,7592,8005,7869,7898,9202];var s5ScCPA=[13734,8813,10585,10408,8745,8775,8461,8429];s5c.cp=new Chart(document.getElementById("s5cp"),{type:"bar",data:{labels:s5M,datasets:[{label:"\u30b3\u30e9\u30e0\u914d\u4fe1 CPA",data:s5ColCPA,backgroundColor:"#1D9E75bb",borderRadius:4,borderSkipped:false},{label:"\u8cfc\u8cb7SC CPA",data:s5ScCPA,backgroundColor:"#BA7517bb",borderRadius:4,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+s5fN(ctx.parsed.y)+"\u5186";}}}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{ticks:{font:{size:10},callback:function(v){return v.toLocaleString()+"\u5186";}},title:{display:true,text:"\u5186/CV",font:{size:10}}}}}});if(s5c.ac)s5c.ac.destroy();s5c.ac=new Chart(document.getElementById("s5ac"),{type:"bar",data:{labels:s5M,datasets:[{label:"\u30b3\u30e9\u30e0",data:s5A1S.map(function(v){return Math.round(v/10000);}),backgroundColor:"#1D9E75bb",borderRadius:4,stack:"s"},{label:"\u8cfc\u8cb7SC",data:s5A2S.map(function(v){return Math.round(v/10000);}),backgroundColor:"#BA7517bb",borderRadius:4,stack:"s"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{mode:"index",callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+ctx.parsed.y.toLocaleString()+"\u4e07\u5186";}}}},scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10},callback:function(v){return v+"\u4e07";}},title:{display:true,text:"\u4e07\u5186",font:{size:10}}}}}});if(s5c.cr)s5c.cr.destroy();s5c.cr=new Chart(document.getElementById("s5cr"),{type:"line",data:{labels:s5M,datasets:[{label:"\u30b3\u30e9\u30e0 CVR",data:s5A1R,borderColor:"#1D9E75",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3},{label:"\u8cfc\u8cb7SC CVR",data:s5A2R,borderColor:"#BA7517",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,borderDash:[4,3]}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+ctx.parsed.y+"%";}}}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{ticks:{font:{size:10},callback:function(v){return v+"%";}},title:{display:true,text:"CVR(%)",font:{size:10}}}}}});}
+var _sws5=window.switchSheet;window.switchSheet=function(id,tab){_sws5(id,tab);if(id==="s5"){s5S(s5cur);s5A();}};setTimeout(function(){s5S(s5M[0]);},300);
+})();
+</script>
+
+<div class="sheet" id="s6">
+  <div style="margin-bottom:16px;">
+    <div style="font-size:18px;font-weight:500;margin-bottom:4px;">💇 AGA ファネル分析（コラム＋購買サイクル合算）</div>
+    <div style="font-size:13px;color:#888780;margin-bottom:12px;">配信数 &#8594; 開封 &#8594; クリック &#8594; 直接CV &#8594; 間接CV &#8594; 売上</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;" id="s6mb"></div>
+  </div>
+  <div id="s6fn" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:16px;"></div>
+  <div id="s6pb" style="background:#fff;border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:flex;align-items:center;gap:14px;flex-wrap:wrap;"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+    <div class="card"><div class="card-head">ファネル転換率 <span class="badge" style="background:#E6F1FB;color:#0C447C;">各ステップ</span></div><div style="position:relative;height:220px;"><canvas id="s6fc" role="img" aria-label="ファネル">.</canvas></div></div>
+    <div class="card"><div class="card-head">直接CV vs 間接CV <span class="badge" style="background:#EAF3DE;color:#27500A;">月別</span></div><div style="position:relative;height:220px;"><canvas id="s6cc" role="img" aria-label="CV">.</canvas></div></div>
+  </div>
+  <div class="card" style="margin-bottom:12px;"><div class="card-head">月別 全ファネル推移</div><div style="position:relative;height:260px;"><canvas id="s6tc" role="img" aria-label="推移">.</canvas></div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+    <div class="card"><div class="card-head">売上内訳（直接CV / 間接CV）</div><div style="position:relative;height:200px;"><canvas id="s6sc" role="img" aria-label="売上">.</canvas></div></div>
+    <div class="card"><div class="card-head">CV単価（売上÷CV数）</div><div style="position:relative;height:200px;"><canvas id="s6cp" role="img" aria-label="CPA">.</canvas></div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+    <div class="card"><div class="card-head">コラム vs 購買SC — CV売上比較</div><div style="position:relative;height:200px;"><canvas id="s6ac" role="img" aria-label="比較">.</canvas></div></div>
+    <div class="card"><div class="card-head">コラム vs 購買SC — CV率推移</div><div style="position:relative;height:200px;"><canvas id="s6cr" role="img" aria-label="CVR">.</canvas></div></div>
+  </div>
+</div>
+<script>
+(function(){
+var s6M=['8月','9月','10月','11月','12月','1月','2月','3月'];
+var s6c={};var s6cur=s6M[0];
+var s6D={'8月':{dv:77189,op:29848,cl:7197,dCV:301,iCV:434,tCV:735,dS:3952265,iS:6600959,tS:10553224,p1:'ミノキシジル全般',p2:'シグル(モリンガ)'},'9月':{dv:77273,op:29166,cl:4699,dCV:344,iCV:139,tCV:483,dS:4340334,iS:1802952,tS:6143286,p1:'ミノフィナ',p2:'シグル(モリンガ)'},'10月':{dv:231053,op:89459,cl:14547,dCV:883,iCV:387,tCV:1270,dS:10905804,iS:5690206,tS:16596010,p1:'ノキシジル',p2:'ヘアーオメガ'},'11月':{dv:230742,op:89091,cl:15187,dCV:1093,iCV:709,tCV:1802,dS:13597504,iS:9139998,tS:22737502,p1:'デュタストロン',p2:'ミノフィナ'},'12月':{dv:228847,op:83524,cl:8463,dCV:423,iCV:145,tCV:568,dS:4605773,iS:1621367,tS:6227140,p1:'ツゲイン',p2:'シグル(モリンガ)'},'1月':{dv:229504,op:82467,cl:11794,dCV:610,iCV:220,tCV:830,dS:6669004,iS:2492163,tS:9161167,p1:'デュタ+ミノ',p2:'ヘアーオメガ'},'2月':{dv:232658,op:82863,cl:7930,dCV:501,iCV:177,tCV:678,dS:5690954,iS:2242939,tS:7933893,p1:'ミノキシジル錠',p2:'ミノキシ+フィナ'},'3月':{dv:231477,op:79014,cl:11095,dCV:638,iCV:240,tCV:878,dS:8642789,iS:3388031,tS:12030820,p1:'フィナエイト',p2:'フィナクス'}};
+var s6A1S=[5267866,3016857,6534358,6786925,4800771,4802180,4837534,7034155];
+var s6A2S=[5285358,3126429,10061652,15950577,1426369,4358987,3096359,4996665];
+var s6A1R=[2.54,5.47,3.83,5.32,4.56,4.38,5.47,5.29];
+var s6A2R=[8.79,11.25,9.29,9.37,6.98,6.79,8.7,6.52];
+function s6r(n){return Math.round(n);}
+function s6p(a,b){return b?Math.round(a/b*1000)/10:0;}
+function s6fN(n){return s6r(n).toLocaleString();}
+function s6fY(n){return "\u00a5"+s6r(n/10000).toLocaleString()+"\u4e07";}
+var _ws6=document.getElementById("s6mb");s6M.forEach(function(m){var b=document.createElement("button");b.className="s3btn";b.id="s6bt"+m;b.textContent=m;b.style.borderColor="#7F77DD";b.style.color="#0C447C";b.addEventListener("click",function(){s6S(m);});_ws6.appendChild(b);});
+window.s6S=function(m){s6cur=m;s6M.forEach(function(mo){var b=document.getElementById("s6bt"+mo);if(b){b.classList.toggle("on",mo===m);b.style.background=mo===m?"#E6F1FB":"transparent";}});s6F(m);s6FC(m);};
+function s6F(m){var d=s6D[m];var or=s6p(d.op,d.dv),cr=s6p(d.cl,d.op),dr=s6p(d.dCV,d.cl),ir=s6p(d.iCV,d.cl);var cpa=d.tCV>0?s6r(d.tS/d.tCV):0;var cols=["#378ADD","#1D9E75","#7F77DD","#D85A30","#BA7517","#E24B4A"];var lbs=["\u914d\u4fe1\u6570","\u958b\u5c01\u6570","\u30af\u30ea\u30c3\u30af\u6570","\u76f4\u63a5CV","\u9593\u63a5CV","\u5408\u8a08\u58f2\u4e0a"];var vs=[s6fN(d.dv)+"&#x901a;",s6fN(d.op)+"&#x4eba;",s6fN(d.cl)+"&#x56de;",d.dCV+"&#x4ef6;",d.iCV+"&#x4ef6;",s6fY(d.tS)];var ss=["","\u958b\u5c01\u7387 "+or+"%","CTR "+cr+"%","CVR "+dr+"%","CVR "+ir+"%","CPA "+s6fN(cpa)+"\u5186"];var fn=document.getElementById("s6fn");fn.innerHTML="";lbs.forEach(function(lb,i){var dv=document.createElement("div");dv.style.cssText="background:#fff;border-radius:10px;padding:12px 8px;box-shadow:0 1px 3px rgba(0,0,0,.06);border-top:3px solid "+cols[i]+";text-align:center;position:relative;";if(i>0){var ar=document.createElement("div");ar.style.cssText="position:absolute;left:-9px;top:50%;transform:translateY(-50%);font-size:14px;color:#D3D1C7;";ar.innerHTML="&#9658;";dv.appendChild(ar);}var le=document.createElement("div");le.style.cssText="font-size:10px;color:#888780;margin-bottom:4px;";le.textContent=lb;dv.appendChild(le);var ve=document.createElement("div");ve.style.cssText="font-size:14px;font-weight:500;color:"+cols[i]+";";ve.innerHTML=vs[i];dv.appendChild(ve);if(ss[i]){var se=document.createElement("div");se.style.cssText="font-size:10px;color:#888780;margin-top:3px;";se.textContent=ss[i];dv.appendChild(se);}fn.appendChild(dv);});document.getElementById("s6pb").innerHTML="<div style=\"font-size:11px;color:#888780;\">\u30b3\u30e9\u30e0</div>"+"<div style=\"font-size:13px;font-weight:500;color:#7F77DD\">"+d.p1+"</div>"+"<div style=\"width:1px;height:24px;background:#D3D1C7;\"></div>"+"<div style=\"font-size:11px;color:#888780;\">\u8cfc\u8cb7SC</div>"+"<div style=\"font-size:13px;font-weight:500;color:#D85A30\">"+d.p2+"</div>"+"<div style=\"width:1px;height:24px;background:#D3D1C7;\"></div>"+"<div style=\"font-size:11px;color:#888780;\">\u5408\u8a08\u58f2\u4e0a</div>"+"<div style=\"font-size:14px;font-weight:500;color:#D85A30;\">"+s6fY(d.tS)+"</div>";}
+function s6FC(m){var d=s6D[m];var vs=[d.dv,d.op,d.cl,d.dCV,d.iCV,d.tCV];var lb=["\u914d\u4fe1\u6570","\u958b\u5c01\u6570","\u30af\u30ea\u30c3\u30af","\u76f4\u63a5CV","\u9593\u63a5CV","\u5408\u8a08CV"];var cs=["#378ADD","#1D9E75","#7F77DD","#D85A30","#BA7517","#E24B4A"];var pts=[100,s6p(d.op,d.dv),s6p(d.cl,d.op),s6p(d.dCV,d.cl),s6p(d.iCV,d.cl),s6p(d.tCV,d.cl)];if(s6c.fc)s6c.fc.destroy();s6c.fc=new Chart(document.getElementById("s6fc"),{type:"bar",data:{labels:lb,datasets:[{data:vs,backgroundColor:cs.map(function(c){return c+"bb";}),borderColor:cs,borderWidth:1.5,borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:function(ctx){return [" "+lb[ctx.dataIndex]+": "+s6fN(ctx.parsed.y)," \u524d\u30b9\u30c6\u30c3\u30d7\u6bd4: "+pts[ctx.dataIndex]+"%"];}}}},scales:{x:{ticks:{font:{size:9}},grid:{display:false}},y:{type:"logarithmic",ticks:{font:{size:9},callback:function(v){if(v===1000000)return "100\u4e07";if(v===100000)return "10\u4e07";if(v===10000)return "1\u4e07";if(v===1000)return "1\u5343";if(v===100)return "100";return "";}}}}}});}
+function s6A(){var dvs=[],ops=[],cls=[],dCVs=[],iCVs=[],dSs=[],iSs=[],cpas=[];s6M.forEach(function(m){var d=s6D[m];dvs.push(s6r(d.dv/10000));ops.push(s6r(d.op/10000));cls.push(s6r(d.cl/1000));dCVs.push(d.dCV);iCVs.push(d.iCV);dSs.push(s6r(d.dS/10000));iSs.push(s6r(d.iS/10000));cpas.push(d.tCV>0?s6r(d.tS/d.tCV):0);});if(s6c.tc)s6c.tc.destroy();s6c.tc=new Chart(document.getElementById("s6tc"),{type:"bar",data:{labels:s6M,datasets:[{label:"\u914d\u4fe1(\u4e07)",data:dvs,backgroundColor:"#378ADD33",borderColor:"#378ADD",borderWidth:1.5,borderRadius:3,yAxisID:"yL"},{label:"\u958b\u5c01(\u4e07)",data:ops,backgroundColor:"#1D9E7566",borderColor:"#1D9E75",borderWidth:1.5,borderRadius:3,yAxisID:"yL"},{label:"\u30af\u30ea\u30c3\u30af(\u5343)",data:cls,type:"line",borderColor:"#7F77DD",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,yAxisID:"yR"},{label:"\u76f4\u63a5CV",data:dCVs,type:"line",borderColor:"#D85A30",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,borderDash:[4,3],yAxisID:"yR"},{label:"\u9593\u63a5CV",data:iCVs,type:"line",borderColor:"#BA7517",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,borderDash:[2,2],yAxisID:"yR"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10,padding:10}},tooltip:{mode:"index"}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},yL:{type:"linear",position:"left",title:{display:true,text:"\u4e07",font:{size:9}},ticks:{font:{size:9}},grid:{color:"rgba(0,0,0,0.04)"}},yR:{type:"linear",position:"right",title:{display:true,text:"\u4ef6",font:{size:9}},ticks:{font:{size:9}},grid:{display:false}}}}});if(s6c.cc)s6c.cc.destroy();s6c.cc=new Chart(document.getElementById("s6cc"),{type:"bar",data:{labels:s6M,datasets:[{label:"\u76f4\u63a5CV",data:dCVs,backgroundColor:"#D85A30bb",borderRadius:4,stack:"s"},{label:"\u9593\u63a5CV",data:iCVs,backgroundColor:"#BA7517bb",borderRadius:4,stack:"s"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{mode:"index"}},scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10}},title:{display:true,text:"\u4ef6",font:{size:10}}}}}});if(s6c.sc)s6c.sc.destroy();s6c.sc=new Chart(document.getElementById("s6sc"),{type:"bar",data:{labels:s6M,datasets:[{label:"\u76f4\u63a5CV\u58f2\u4e0a",data:dSs,backgroundColor:"#D85A30bb",borderRadius:4,stack:"s"},{label:"\u9593\u63a5CV\u58f2\u4e0a",data:iSs,backgroundColor:"#BA7517bb",borderRadius:4,stack:"s"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{mode:"index",callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+ctx.parsed.y.toLocaleString()+"\u4e07\u5186";}}}},scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10},callback:function(v){return v+"\u4e07";}},title:{display:true,text:"\u4e07\u5186",font:{size:10}}}}}});if(s6c.cp)s6c.cp.destroy();var s6ColCPA=[13683,12783,12639,11144,11165,10417,10945,13901];var s6ScCPA=[15101,12658,13362,13370,10336,11813,13120,13432];s6c.cp=new Chart(document.getElementById("s6cp"),{type:"bar",data:{labels:s6M,datasets:[{label:"\u30b3\u30e9\u30e0\u914d\u4fe1 CPA",data:s6ColCPA,backgroundColor:"#7F77DDbb",borderRadius:4,borderSkipped:false},{label:"\u8cfc\u8cb7SC CPA",data:s6ScCPA,backgroundColor:"#D85A30bb",borderRadius:4,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+s6fN(ctx.parsed.y)+"\u5186";}}}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{ticks:{font:{size:10},callback:function(v){return v.toLocaleString()+"\u5186";}},title:{display:true,text:"\u5186/CV",font:{size:10}}}}}});if(s6c.ac)s6c.ac.destroy();s6c.ac=new Chart(document.getElementById("s6ac"),{type:"bar",data:{labels:s6M,datasets:[{label:"\u30b3\u30e9\u30e0",data:s6A1S.map(function(v){return Math.round(v/10000);}),backgroundColor:"#7F77DDbb",borderRadius:4,stack:"s"},{label:"\u8cfc\u8cb7SC",data:s6A2S.map(function(v){return Math.round(v/10000);}),backgroundColor:"#D85A30bb",borderRadius:4,stack:"s"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{mode:"index",callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+ctx.parsed.y.toLocaleString()+"\u4e07\u5186";}}}},scales:{x:{stacked:true,ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{stacked:true,ticks:{font:{size:10},callback:function(v){return v+"\u4e07";}},title:{display:true,text:"\u4e07\u5186",font:{size:10}}}}}});if(s6c.cr)s6c.cr.destroy();s6c.cr=new Chart(document.getElementById("s6cr"),{type:"line",data:{labels:s6M,datasets:[{label:"\u30b3\u30e9\u30e0 CVR",data:s6A1R,borderColor:"#7F77DD",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3},{label:"\u8cfc\u8cb7SC CVR",data:s6A2R,borderColor:"#D85A30",backgroundColor:"transparent",pointRadius:4,borderWidth:2,tension:0.3,borderDash:[4,3]}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:"top",labels:{font:{size:10},boxWidth:10}},tooltip:{callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+ctx.parsed.y+"%";}}}},scales:{x:{ticks:{font:{size:10},autoSkip:false,maxRotation:0},grid:{display:false}},y:{ticks:{font:{size:10},callback:function(v){return v+"%";}},title:{display:true,text:"CVR(%)",font:{size:10}}}}}});}
+var _sws6=window.switchSheet;window.switchSheet=function(id,tab){_sws6(id,tab);if(id==="s6"){s6S(s6cur);s6A();}};setTimeout(function(){s6S(s6M[0]);},300);
+})();
+</script>
+</body>
+</html>
